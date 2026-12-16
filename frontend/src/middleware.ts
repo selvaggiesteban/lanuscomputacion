@@ -39,6 +39,9 @@ const CACHE_RULES: { test: RegExp; sMaxAge: number }[] = [
 // quota exhausted), so visitors still see the last good version of the page.
 const STALE_TTL = 604800; // 7 days
 
+// Bump this to invalidate every edge cache entry at once (deploy-time cache bust).
+const CACHE_VERSION = 'v2-20261216';
+
 function matchCacheRule(pathname: string) {
   // Match against path only (without query string) so /categoria/todas?page=2
   // uses the same cache rule as /categoria/todas
@@ -49,8 +52,10 @@ function matchCacheRule(pathname: string) {
   return null;
 }
 
-// Create a cache key that ignores query strings for catalog routes
-// so /categoria/todas?page=2&brand=ASUS uses the same cache entry as /categoria/todas
+// Create a cache key that preserves pagination (page) and sorting (sort) params
+// but ignores other filter params (brand, min_price, max_price) for catalog routes
+// so /categoria/todas?page=2&sort=price_asc uses its own cache entry
+// but /categoria/todas?page=2&brand=ASUS uses the same as /categoria/todas?page=2
 function cacheKeyFor(url: URL): Request {
   const pathOnly = url.pathname;
   const isCatalogRoute = 
@@ -60,13 +65,21 @@ function cacheKeyFor(url: URL): Request {
   
   const normalizedUrl = new URL(url);
   if (isCatalogRoute) {
-    normalizedUrl.search = '';
+    // Preserve only page and sort params; strip others (brand, min_price, max_price, etc.)
+    const params = new URLSearchParams(normalizedUrl.search);
+    const preservedParams = new URLSearchParams();
+    const page = params.get('page');
+    const sort = params.get('sort');
+    if (page) preservedParams.set('page', page);
+    if (sort) preservedParams.set('sort', sort);
+    normalizedUrl.search = preservedParams.toString();
   }
+  normalizedUrl.searchParams.set('cv', CACHE_VERSION);
   return new Request(normalizedUrl);
 }
 
-function staleKeyFor(url: URL) {
-  // Stale key also ignores query strings for catalog routes
+function staleKeyFor(url: URL): Request {
+  // Stale key preserves page and sort params for catalog routes (same as cacheKeyFor)
   const pathOnly = url.pathname;
   const isCatalogRoute = 
     pathOnly.startsWith('/categoria/') ||
@@ -75,9 +88,16 @@ function staleKeyFor(url: URL) {
   
   const normalizedUrl = new URL(url);
   if (isCatalogRoute) {
-    normalizedUrl.search = '';
+    const params = new URLSearchParams(normalizedUrl.search);
+    const preservedParams = new URLSearchParams();
+    const page = params.get('page');
+    const sort = params.get('sort');
+    if (page) preservedParams.set('page', page);
+    if (sort) preservedParams.set('sort', sort);
+    normalizedUrl.search = preservedParams.toString();
   }
-  return new Request(new URL(`/__stale${normalizedUrl.pathname}`, normalizedUrl));
+  normalizedUrl.searchParams.set('cv', CACHE_VERSION);
+  return new Request(new URL(`/__stale${normalizedUrl.pathname}${normalizedUrl.search}`, normalizedUrl));
 }
 
 function unavailableResponse(pathname: string, retryAfter = '300'): Response {

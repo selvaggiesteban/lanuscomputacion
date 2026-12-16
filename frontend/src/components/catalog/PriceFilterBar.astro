@@ -157,6 +157,7 @@
       usdRateEl.textContent = rate > 0 ? `$${rate.toLocaleString('es-AR')}` : '—';
     }
 
+    const STORAGE_KEY = 'lanuscom-price-mode-v2';
     function setActive(mode: string) {
       html.setAttribute('data-price-mode', mode);
       buttons.forEach((btn) => {
@@ -168,12 +169,13 @@
           btn.classList.add('text-ml-text-secondary', 'border-ml-border');
         }
       });
-      try { localStorage.setItem('lanuscom-price-mode', mode); } catch {}
+      try { localStorage.setItem(STORAGE_KEY, mode); } catch {}
       applyPriceMode(mode as PriceMode);
       updateUsdRate();
     }
 
-    const saved = (localStorage.getItem('lanuscom-price-mode') as PriceMode) || 'mejor-precio';
+    // Default: price of list (no transfer discount) to avoid flash of discounted price.
+    const saved = (localStorage.getItem(STORAGE_KEY) as PriceMode) || 'todos';
     setActive(saved);
 
     buttons.forEach((btn) => {
