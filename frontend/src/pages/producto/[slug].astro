@@ -115,11 +115,6 @@ const canonicalUrl = `https://lanuscomputacion.com/producto/${product.slug}`;
               internalTaxPct={product.internal_tax_pct}
               consultar={consult}
             />
-            {!consult && product.dollar_rate > 0 && (
-              <p class="text-xs text-ml-text-muted mt-1">
-                Cotización USD: ${product.dollar_rate.toFixed(2)}
-              </p>
-            )}
             {b2bInfo && !consult && (
               <div class="mt-3 flex flex-col text-[#ff0000]">
                 <span class="text-[11px] font-semibold uppercase tracking-widest">Precio mayorista</span>

@@ -1,7 +1,6 @@
 ---
 import '../styles.css';
 import Header from '../components/layout/Header.astro';
-import PriceFilterBar from '../components/catalog/PriceFilterBar.astro';
 import Footer from '../components/layout/Footer.astro';
 
 export interface Props {
@@ -62,7 +61,6 @@ const finalCanonical = canonicalUrl || defaultCanonical;
   </head>
   <body class="min-h-screen flex flex-col">
     <Header />
-    {Astro.url.pathname !== '/' && <PriceFilterBar />}
     <main class="flex-1">
       <slot />
     </main>

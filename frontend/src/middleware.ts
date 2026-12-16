@@ -40,7 +40,7 @@ const CACHE_RULES: { test: RegExp; sMaxAge: number }[] = [
 const STALE_TTL = 604800; // 7 days
 
 // Bump this to invalidate every edge cache entry at once (deploy-time cache bust).
-const CACHE_VERSION = 'v2-20261216';
+const CACHE_VERSION = 'v3-20261216';
 
 function matchCacheRule(pathname: string) {
   // Match against path only (without query string) so /categoria/todas?page=2
