@@ -14,6 +14,9 @@ export interface MeliItemPicture {
 
 export interface MeliItem {
   title: string;
+  // Campo obligatorio nuevo de ML (body.required_fields [family_name]):
+  // descripción genérica del producto que sirve de base de título.
+  family_name: string;
   category_id: string;
   price: number;
   currency_id: 'ARS';
@@ -57,8 +60,10 @@ function toPlainText(html: string): string {
 export function mapProductToMeli(product: Product, meliCategoryId: string): MeliItem {
   const picture = toAbsoluteImageUrl(product.thumbnail);
 
+  const title = (product.title ?? '').trim().substring(0, TITLE_MAX);
   const item: MeliItem = {
-    title: (product.title ?? '').trim().substring(0, TITLE_MAX),
+    title,
+    family_name: title,
     category_id: meliCategoryId,
     price: product.price,
     currency_id: 'ARS',
