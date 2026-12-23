@@ -8,7 +8,7 @@ export interface Env {
 
 const DEFAULT_TARGET = "https://lanuscomputacion.com/api/digest";
 const ML_SYNC_TARGET = "https://lanuscomputacion.com/api/cron/ml-sync";
-const ML_SYNC_CRON = "0 2 * * *";
+const ML_SYNC_CRON = "*/30 * * * *";
 
 async function fire(env: Env, url: string, label: string): Promise<void> {
   const res = await fetch(url, {

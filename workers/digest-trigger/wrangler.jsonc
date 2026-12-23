@@ -5,8 +5,9 @@
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
   // Cron: 9:00 y 17:00 America/Argentina/Buenos_Aires (UTC-3) = 12:00 y 20:00 UTC
-  // Cron 02:00 UTC (23:00 AR): sync diario de productos con Mercado Libre
-  "triggers": { "crons": ["0 2 * * *", "0 12,20 * * *"] }
+  // Cada 30 min: sync incremental de productos con Mercado Libre (lote de
+  // hasta 150 no publicados por corrida hasta vaciar el backlog).
+  "triggers": { "crons": ["*/30 * * * *", "0 12,20 * * *"] }
   // DIGEST_TOKEN (mismo valor que el Pages secret del sitio):
   //   wrangler secret put DIGEST_TOKEN
 }

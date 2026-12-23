@@ -1,7 +1,7 @@
 import type { APIRoute } from "astro";
 import { MeliClient } from "../../../lib/meli";
-import { MeliSyncService } from "../../../lib/meli-sync-service";
-import { getProducts } from "../../../lib/d1";
+import { MeliSyncService, resolveMeliCategoryId } from "../../../lib/meli-sync-service";
+import { type Product } from "../../../lib/d1";
 
 // POST /api/cron/ml-sync — sincronización total de productos con Mercado Libre
 // para el cron externo (cron-job.org). Equivalente al worker workers/ml-sync
@@ -36,11 +36,29 @@ export const POST: APIRoute = async ({ locals, request }) => {
   }
 
   try {
+    // Sync incremental: solo productos SIN ml_item_id (aquellos ya publicados
+    // se actualizan por precio/stock desde el panel admin o un modo dedicado).
+    // El límite acota cada corrida para no exceder el wall-time de la función
+    // ni el rate-limit de ML; el cursor avanza solo entre corridas.
+    const url = new URL(request.url);
+    const limit = Math.min(500, Math.max(1, Number(url.searchParams.get("limit") ?? 150)));
+
+    const { results } = await env.DB.prepare(
+      `SELECT * FROM products
+       WHERE status <> 'archived'
+         AND (ml_item_id IS NULL OR ml_item_id = '')
+         AND price > 0
+       LIMIT ?`,
+    ).bind(limit).all();
+
+    const candidates = (results as unknown as Product[]).filter(
+      (p) => resolveMeliCategoryId(p) !== null,
+    );
+
     const client = new MeliClient(env.DB, env.ML_CLIENT_ID ?? "", env.ML_CLIENT_SECRET ?? "");
     const svc = new MeliSyncService(client);
-    const products = await getProducts(env.DB, { includeArchived: false });
-    const result = await svc.syncAllProducts(products, null, env.DB);
-    return new Response(JSON.stringify({ ok: true, ...result }), {
+    const result = await svc.syncAllProducts(candidates, null, env.DB);
+    return new Response(JSON.stringify({ ok: true, limit, considered: candidates.length, ...result }), {
       status: 200,
       headers: { "Content-Type": "application/json" },
     });
