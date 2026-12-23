@@ -12,10 +12,15 @@ export interface MeliItemPicture {
   source: string;
 }
 
+export interface MeliItemAttribute {
+  id: string;
+  value_name: string;
+}
+
 export interface MeliItem {
-  title: string;
-  // Campo obligatorio nuevo de ML (body.required_fields [family_name]):
-  // descripción genérica del producto que sirve de base de título.
+  // Contrato vigente de ML (dic 2026): con family_name presente, `title` se
+  // PROHIBE (body.invalid_fields [title]) y ML genera el título desde
+  // family_name + atributos del catálogo (BRAND/MODEL/…).
   family_name: string;
   category_id: string;
   price: number;
@@ -28,6 +33,7 @@ export interface MeliItem {
   description?: {
     plain_text: string;
   };
+  attributes?: MeliItemAttribute[];
 }
 
 // Dominio del sitio: los thumbnails se guardan como rutas relativas (/img/…).
@@ -61,8 +67,8 @@ export function mapProductToMeli(product: Product, meliCategoryId: string): Meli
   const picture = toAbsoluteImageUrl(product.thumbnail);
 
   const title = (product.title ?? '').trim().substring(0, TITLE_MAX);
+  const brand = (product.brand ?? '').trim();
   const item: MeliItem = {
-    title,
     family_name: title,
     category_id: meliCategoryId,
     price: product.price,
@@ -84,6 +90,23 @@ export function mapProductToMeli(product: Product, meliCategoryId: string): Meli
   if (description) {
     item.description = { plain_text: description.substring(0, DESCRIPTION_MAX) };
   }
+
+  // Atributos de catálogo exigidos por ML en dominios catalogados (BRAND y
+  // MODEL son obligatorios p.ej. en Computación/Almacenamiento). VALUE_NAME de
+  // texto libre funciona; MODEL se deriva del título sin la marca.
+  const attributes: MeliItemAttribute[] = [];
+  if (brand) attributes.push({ id: 'BRAND', value_name: brand });
+  if (title) {
+    let model = title;
+    if (brand) {
+      model = title.replace(new RegExp(brand.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'), ' ');
+      model = model.replace(/\s+/g, ' ').trim();
+    }
+    if (model) attributes.push({ id: 'MODEL', value_name: model.substring(0, TITLE_MAX) });
+  }
+  const ean = (product.ean ?? '').trim();
+  if (ean) attributes.push({ id: 'EAN', value_name: ean });
+  if (attributes.length) item.attributes = attributes;
 
   return item;
 }
