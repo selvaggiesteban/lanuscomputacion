@@ -155,6 +155,32 @@ export class MeliSyncService {
       return { success: true, action: 'skipped', message: 'missing_category' };
     }
 
+    // ML rechaza ítems sin precio válido (HTTP 400): mejor saltear y registrar
+    // que inundar meli_events con errores evitables en el sync completo.
+    if (!product.price || product.price <= 0) {
+      await logMeliEvent(db, {
+        eventType: 'meli_sync',
+        entity: 'product',
+        entityId: product.id,
+        status: 'skipped',
+        message: 'invalid_price',
+        payload: { title: product.title, price: product.price },
+      });
+      return { success: true, action: 'skipped', message: 'invalid_price' };
+    }
+
+    if ((product.title ?? '').trim().length < 3) {
+      await logMeliEvent(db, {
+        eventType: 'meli_sync',
+        entity: 'product',
+        entityId: product.id,
+        status: 'skipped',
+        message: 'invalid_title',
+        payload: { title: product.title },
+      });
+      return { success: true, action: 'skipped', message: 'invalid_title' };
+    }
+
     try {
       if (product.ml_item_id) {
         // Update existente: precio y stock son los campos sincronizables.
