@@ -1,14 +1,17 @@
 // Cron trigger: llama al endpoint POST /api/digest del sitio (Pages) con
 // Bearer DIGEST_TOKEN. Un reintento tras 15s si el primer intento falla.
+// Cron 02:00 UTC: mismo token para POST /api/cron/ml-sync (sync ML diario).
 export interface Env {
   DIGEST_TOKEN: string;
   TARGET_URL?: string;
 }
 
 const DEFAULT_TARGET = "https://lanuscomputacion.com/api/digest";
+const ML_SYNC_TARGET = "https://lanuscomputacion.com/api/cron/ml-sync";
+const ML_SYNC_CRON = "0 2 * * *";
 
-async function fire(env: Env): Promise<void> {
-  const res = await fetch(env.TARGET_URL || DEFAULT_TARGET, {
+async function fire(env: Env, url: string, label: string): Promise<void> {
+  const res = await fetch(url, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -17,20 +20,23 @@ async function fire(env: Env): Promise<void> {
     body: JSON.stringify({}),
   });
   const body = await res.text();
-  console.log(`[digest] HTTP ${res.status}: ${body.slice(0, 2000)}`);
-  if (!res.ok) throw new Error(`digest endpoint HTTP ${res.status}`);
+  console.log(`[${label}] HTTP ${res.status}: ${body.slice(0, 2000)}`);
+  if (!res.ok) throw new Error(`${label} endpoint HTTP ${res.status}`);
 }
 
 export default {
-  async scheduled(_event: ScheduledController, env: Env, ctx: WaitUntil): Promise<void> {
+  async scheduled(event: ScheduledController, env: Env, ctx: WaitUntil): Promise<void> {
+    const isMlSync = event.cron === ML_SYNC_CRON;
+    const url = isMlSync ? ML_SYNC_TARGET : env.TARGET_URL || DEFAULT_TARGET;
+    const label = isMlSync ? "ml-sync" : "digest";
     ctx.waitUntil(
       (async () => {
         try {
-          await fire(env);
+          await fire(env, url, label);
         } catch (e) {
-          console.error(`[digest] intento 1 falló: ${(e as Error).message}`);
+          console.error(`[${label}] intento 1 falló: ${(e as Error).message}`);
           await new Promise((r) => setTimeout(r, 15000));
-          await fire(env);
+          await fire(env, url, label);
         }
       })()
     );
