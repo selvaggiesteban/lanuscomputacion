@@ -84,8 +84,12 @@ const categoryName = slug === 'todas' ? 'Todas las categorías' : (category?.nam
 // Build base URL for filters — always use current page slug
 const filterBaseUrl = `/categoria/${slug}`;
 
-// Canonical URL: category base without filters (brand, sort, min/max price), only pagination if page > 1
-const canonicalUrl = `https://lanuscomputacion.com/categoria/${slug}${page > 1 ? `?page=${page}` : ''}`;
+// Canonical URL: category base with sort (if present) + pagination
+// NOTA: brand, min/max price NO van en canonical (se redirigen a página base)
+const canonicalParams = new URLSearchParams();
+if (sort) canonicalParams.set('sort', sort);
+if (page > 1) canonicalParams.set('page', String(page));
+const canonicalUrl = `https://lanuscomputacion.com/categoria/${slug}${canonicalParams.toString() ? `?${canonicalParams.toString()}` : ''}`;
 
 // Helper: is a category or subcategory currently active?
 const isCategoryActive = (catSlug: string) => slug === catSlug;
@@ -212,7 +216,7 @@ const isSubcategoryActive = (subSlug: string) => slug === subSlug;
         status: p.status,
       })) || []} columns={4} />
 
-      <Pagination current={page} total={totalPages} baseUrl={`${filterBaseUrl}${brand ? `?brand=${encodeURIComponent(brand)}` : ''}${minPrice ? `${brand ? '&' : '?'}min_price=${minPrice}` : ''}${maxPrice ? `${brand || minPrice ? '&' : '?'}max_price=${maxPrice}` : ''}`} />
+      <Pagination current={page} total={totalPages} baseUrl={`${filterBaseUrl}${brand ? `?brand=${encodeURIComponent(brand)}` : ''}${minPrice ? `${brand ? '&' : '?'}min_price=${minPrice}` : ''}${maxPrice ? `${brand || minPrice ? '&' : '?'}max_price=${maxPrice}` : ''}${sort ? `${brand || minPrice || maxPrice ? '&' : '?'}sort=${encodeURIComponent(sort)}` : ''}`} />
     </div>
   </div>
 </BaseLayout>

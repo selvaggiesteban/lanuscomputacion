@@ -281,7 +281,7 @@ export function flyerPrint(d: Date, snapshot: FlyerSnapshot): string {
     <section class="pr-sec">
       <h2>${esc(s.title)} <span>— ${esc(s.desc)}</span></h2>
       <div class="pr-grid">
-        ${s.productos.map(productoCardPrint).join('\n')}
+        ${s.productos.slice(0, 3).map(productoCardPrint).join('\n')}
       </div>
     </section>`
     )

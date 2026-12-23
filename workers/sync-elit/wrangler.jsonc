@@ -3,7 +3,7 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-06-14",
   "compatibility_flags": ["nodejs_compat"],
-  "triggers": { "crons": ["0 * * * *"] },
+  "triggers": { "crons": ["0 20 * * *"] },
   "d1_databases": [
     {
       "binding": "lanus_catalog",
