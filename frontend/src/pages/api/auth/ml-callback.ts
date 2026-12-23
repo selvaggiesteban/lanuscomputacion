@@ -5,14 +5,16 @@ import { logMeliEvent } from "../../../lib/d1";
 // Valida el state contra la cookie meli_oauth_state, intercambia el code por
 // un token, guarda los datos del vendedor en meli_tokens y redirige al panel.
 const CLEAR_STATE_COOKIE = "meli_oauth_state=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0";
+const CLEAR_VERIFIER_COOKIE = "meli_oauth_verifier=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0";
 const REDIRECT_BASE = "/admin/integraciones/ml";
 const OAUTH_REDIRECT_URI = "https://lanuscomputacion.com/api/auth/ml-callback";
 
 function redirect(location: string, extraHeaders: Record<string, string> = {}) {
-  return new Response(null, {
-    status: 302,
-    headers: { Location: location, "Set-Cookie": CLEAR_STATE_COOKIE, ...extraHeaders },
-  });
+  const headers = new Headers({ Location: location });
+  headers.append("Set-Cookie", CLEAR_STATE_COOKIE);
+  headers.append("Set-Cookie", CLEAR_VERIFIER_COOKIE);
+  for (const [k, v] of Object.entries(extraHeaders)) headers.set(k, v);
+  return new Response(null, { status: 302, headers });
 }
 
 function jsonError(status: number, error: string) {
@@ -32,6 +34,7 @@ export const GET: APIRoute = async ({ locals, request }) => {
 
   const cookie = request.headers.get("Cookie") || "";
   const cookieState = cookie.match(/(?:^|;\s*)meli_oauth_state=([^;]+)/)?.[1];
+  const cookieVerifier = cookie.match(/(?:^|;\s*)meli_oauth_verifier=([^;]+)/)?.[1];
   if (!state || !cookieState || state !== cookieState) {
     return jsonError(400, "State inválido o expirado");
   }
@@ -50,6 +53,8 @@ export const GET: APIRoute = async ({ locals, request }) => {
         client_secret: env.ML_CLIENT_SECRET,
         code,
         redirect_uri: OAUTH_REDIRECT_URI,
+        // PKCE: el verifier se guardó en cookie HttpOnly al iniciar el flujo.
+        ...(cookieVerifier ? { code_verifier: cookieVerifier } : {}),
       }),
     });
 

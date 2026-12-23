@@ -28,17 +28,32 @@ export const GET: APIRoute = async ({ locals, request }) => {
 
   const state = crypto.randomUUID();
   const redirectUri = "https://lanuscomputacion.com/api/auth/ml-callback";
+
+  // PKCE (RFC 7636): ML exige code_verifier en el intercambio de token.
+  // El verifier vive en una cookie HttpOnly de 10 min; solo se envía a ML el
+  // code_challenge = BASE64URL(SHA-256(verifier)).
+  const verifierBytes = crypto.getRandomValues(new Uint8Array(32));
+  const verifier = base64Url(verifierBytes);
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
+  const challenge = base64Url(new Uint8Array(digest));
+
   const authUrl = new URL("https://auth.mercadolibre.com.ar/authorization");
   authUrl.searchParams.set("response_type", "code");
   authUrl.searchParams.set("client_id", clientId);
   authUrl.searchParams.set("state", state);
   authUrl.searchParams.set("redirect_uri", redirectUri);
+  authUrl.searchParams.set("code_challenge", challenge);
+  authUrl.searchParams.set("code_challenge_method", "S256");
 
-  return new Response(null, {
-    status: 302,
-    headers: {
-      Location: authUrl.toString(),
-      "Set-Cookie": `meli_oauth_state=${state}; HttpOnly; SameSite=Lax; Path=/; Max-Age=600`,
-    },
-  });
+  const headers = new Headers({ Location: authUrl.toString() });
+  headers.append("Set-Cookie", `meli_oauth_state=${state}; HttpOnly; SameSite=Lax; Path=/; Max-Age=600`);
+  headers.append("Set-Cookie", `meli_oauth_verifier=${verifier}; HttpOnly; SameSite=Lax; Path=/; Max-Age=600`);
+
+  return new Response(null, { status: 302, headers });
 };
+
+function base64Url(bytes: Uint8Array): string {
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
