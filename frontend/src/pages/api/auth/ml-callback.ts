@@ -1,4 +1,5 @@
 import type { APIRoute } from "astro";
+import { logMeliEvent } from "../../../lib/d1";
 
 // GET /api/auth/ml-callback — callback del OAuth de Mercado Libre.
 // Valida el state contra la cookie meli_oauth_state, intercambia el code por
@@ -55,6 +56,15 @@ export const GET: APIRoute = async ({ locals, request }) => {
     const tokenData = await tokenRes.json();
     if (!tokenRes.ok) {
       console.error("ML OAuth token exchange failed:", tokenRes.status, JSON.stringify(tokenData));
+      // Diagnóstico persistente: el motivo del fallo queda en meli_events
+      await logMeliEvent(env.DB, {
+        eventType: "meli_sync",
+        entity: "product",
+        entityId: "oauth_callback",
+        status: "error",
+        message: `token_exchange_http_${tokenRes.status}: ${JSON.stringify(tokenData).slice(0, 400)}`,
+        payload: { code_present: Boolean(code), cookie_state_present: Boolean(cookieState) },
+      });
       return redirect(`${REDIRECT_BASE}?status=error`);
     }
 
@@ -64,6 +74,14 @@ export const GET: APIRoute = async ({ locals, request }) => {
     const me = await meRes.json();
     if (!meRes.ok) {
       console.error("ML /users/me failed:", meRes.status, JSON.stringify(me));
+      await logMeliEvent(env.DB, {
+        eventType: "meli_sync",
+        entity: "product",
+        entityId: "oauth_callback",
+        status: "error",
+        message: `users_me_http_${meRes.status}: ${JSON.stringify(me).slice(0, 400)}`,
+        payload: {},
+      });
       return redirect(`${REDIRECT_BASE}?status=error`);
     }
 
@@ -94,6 +112,18 @@ export const GET: APIRoute = async ({ locals, request }) => {
     return redirect(`${REDIRECT_BASE}?status=success`);
   } catch (error: any) {
     console.error("ML OAuth callback error:", error?.message || String(error));
+    try {
+      await logMeliEvent(env.DB, {
+        eventType: "meli_sync",
+        entity: "product",
+        entityId: "oauth_callback",
+        status: "error",
+        message: `callback_exception: ${String(error?.message || error).slice(0, 400)}`,
+        payload: {},
+      });
+    } catch {
+      // si D1 tampoco responde, el console.error de arriba queda como respaldo
+    }
     return redirect(`${REDIRECT_BASE}?status=error`);
   }
 };
