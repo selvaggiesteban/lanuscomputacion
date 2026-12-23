@@ -44,6 +44,25 @@ const SUBCATEGORY_MELI: Record<string, string> = {
   // Sin equivalencia confiable (se resuelve por category_id):
   // sub_computacion_tablets (bucket ELIT mezcla tablets con teclados/mochilas) y
   // sub_computacion_memorias (mezcla memorias RAM con pendrives/flash).
+
+  // Subcategorías crudas de ELIT (sin prefijo `sub_computacion_`/etc.): la misma
+  // data llegó con y sin prefijo según el lote de sincronización. Mapean a los
+  // mismos IDs MLA ya verificados de las claves con prefijo.
+  componentes: 'MLA83769', // Otros · Componentes de PC
+  impresion: 'MLA3570', // Otros · Impresión
+  almacenamiento: 'MLA430604', // Otros · Discos y Accesorios
+  audio: 'MLA409811', // Otros · Audio
+  cables: 'MLA430919', // Otros · Cables y Hubs USB
+  pc: 'MLA1652', // Notebooks
+  energia: 'MLA1722', // Otros · Estabilizadores y UPS
+  conectividad: 'MLA1710', // Otros · Conectividad y Redes
+  televisores: 'MLA1002', // Televisores
+  digitales: 'MLA5959', // Cámaras de Seguridad
+  tablets: 'MLA82085', // Tablets
+  videojuegos: 'MLA373840', // Videojuegos
+  accesorios: 'MLA3529', // Otros · Accesorios para Celulares
+  Joysticks: 'MLA438759', // Otros · Consolas y Videojuegos
+  Volantes: 'MLA438759', // Otros · Consolas y Videojuegos
 };
 
 // category_id de products: taxonomía de la tienda (cat_*) + slugs que genera el
