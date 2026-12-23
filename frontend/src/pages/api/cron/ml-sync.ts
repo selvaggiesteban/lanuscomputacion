@@ -1,4 +1,5 @@
 import type { APIRoute } from "astro";
+import { requireAdmin } from "../../../lib/admin-auth";
 import { MeliClient } from "../../../lib/meli";
 import { MeliSyncService, resolveMeliCategoryId } from "../../../lib/meli-sync-service";
 import { type Product } from "../../../lib/d1";
@@ -28,7 +29,8 @@ export const POST: APIRoute = async ({ locals, request }) => {
     });
   }
   const auth = request.headers.get("Authorization") || "";
-  if (auth !== `Bearer ${env.DIGEST_TOKEN}`) {
+  const isAdminSession = auth !== `Bearer ${env.DIGEST_TOKEN}` ? await requireAdmin(locals, request) : null;
+  if (auth !== `Bearer ${env.DIGEST_TOKEN}` && !isAdminSession) {
     return new Response(JSON.stringify({ ok: false, error: "No autorizado" }), {
       status: 401,
       headers: { "Content-Type": "application/json" },
