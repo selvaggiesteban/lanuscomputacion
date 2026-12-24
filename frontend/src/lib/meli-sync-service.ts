@@ -138,6 +138,57 @@ export class MeliSyncService {
     this.client = client;
   }
 
+  // Versión sin escrituras D1: devuelve el resultado y el payload del evento
+  // para que syncAllProducts los escriba en un solo batch (ahorra subrequests:
+  // el plan free limita 50 subrequests por invocación del Worker).
+  async syncProductDry(
+    product: Product,
+    meliCategoryId: string | null,
+  ): Promise<SyncProductResult & { eventPayload?: unknown }> {
+    const categoryId = meliCategoryId ?? resolveMeliCategoryId(product);
+
+    if (!categoryId) {
+      return { success: true, action: 'skipped', message: 'missing_category', eventPayload: { title: product.title, category_id: product.category_id, subcategory_name: product.subcategory_name } };
+    }
+    if (!product.price || product.price <= 0) {
+      return { success: true, action: 'skipped', message: 'invalid_price', eventPayload: { title: product.title, price: product.price } };
+    }
+    if ((product.title ?? '').trim().length < 3) {
+      return { success: true, action: 'skipped', message: 'invalid_title', eventPayload: { title: product.title } };
+    }
+
+    if (product.ml_item_id) {
+      await this.client.request(`/items/${product.ml_item_id}`, 'PUT', {
+        price: product.price,
+        available_quantity: Math.max(0, Math.floor(product.available_qty ?? 0)),
+      });
+      return { success: true, action: 'updated', mlItemId: product.ml_item_id, eventPayload: { price: product.price, available_quantity: product.available_qty } };
+    }
+
+    const payload = mapProductToMeli(product, categoryId);
+    try {
+      const item = await this.client.request<{ id: string }>('/items', 'POST', payload);
+      return { success: true, action: 'created', mlItemId: item.id, eventPayload: { ml_item_id: item.id, category_id: categoryId } };
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      if (/173|listing_type/i.test(msg)) {
+        // Fallback: la categoría no acepta Premium (gold_special); reintenta Classic.
+        const item = await this.client.request<{ id: string }>('/items', 'POST', { ...payload, listing_type_id: 'gold_pro' });
+        return { success: true, action: 'created', mlItemId: item.id, eventPayload: { ml_item_id: item.id, category_id: categoryId, listing_type: 'gold_pro' } };
+      }
+      throw e;
+    }
+  }
+
+  // Statement INSERT de evento listo para db.batch() (mismo shape que logMeliEvent).
+  private eventStmt(db: D1Database, entityId: string, status: string, message: string, payload?: unknown): D1PreparedStatement {
+    const payloadStr =
+      payload === undefined || payload === null ? null : typeof payload === 'string' ? payload : JSON.stringify(payload);
+    return db
+      .prepare(`INSERT INTO meli_events (event_type, entity, entity_id, status, message, payload) VALUES ('meli_sync', 'product', ?, ?, ?, ?)`)
+      .bind(entityId, status, message, payloadStr);
+  }
+
   // Idempotente: si el producto ya tiene ml_item_id hace PUT (update); si no,
   // crea el ítem y guarda el ID devuelto en products.ml_item_id.
   async syncProduct(product: Product, meliCategoryId: string | null, db: D1Database): Promise<SyncProductResult> {
@@ -241,27 +292,39 @@ export class MeliSyncService {
     db: D1Database,
   ): Promise<{ created: number; updated: number; failed: number; skipped: number }> {
     const results = { created: 0, updated: 0, failed: 0, skipped: 0 };
+    // Escrituras D1 agrupadas en un solo batch: cada producto consume 1
+    // subrequest (el fetch a ML) en vez de ~4, respetando el límite de 50
+    // subrequests por invocación del plan free.
+    const writes: D1PreparedStatement[] = [];
 
     for (const product of products) {
       try {
-        const res = await this.syncProduct(product, meliCategoryId, db);
-        if (res.action === 'created') results.created++;
-        else if (res.action === 'updated') results.updated++;
-        else if (res.action === 'skipped') results.skipped++;
-        else if (res.action === 'error') results.failed++;
+        const res = await this.syncProductDry(product, meliCategoryId);
+        if (res.action === 'created') {
+          results.created++;
+          writes.push(db.prepare('UPDATE products SET ml_item_id = ? WHERE id = ?').bind(res.mlItemId, product.id));
+          writes.push(this.eventStmt(db, product.id, 'created', `Creado ${res.mlItemId}`, res.eventPayload));
+        } else if (res.action === 'updated') {
+          results.updated++;
+          writes.push(this.eventStmt(db, product.id, 'updated', `Actualizado ${res.mlItemId}`, res.eventPayload));
+        } else if (res.action === 'skipped') {
+          results.skipped++;
+          writes.push(this.eventStmt(db, product.id, 'skipped', res.message ?? 'skipped', res.eventPayload));
+        } else {
+          results.failed++;
+        }
       } catch (e) {
-        // syncProduct ya dejó el evento de error (event_type meli_sync); acá se
-        // agrega uno de lote para tener trazabilidad del recorrido completo.
         results.failed++;
         console.error(`Failed to sync ${product.title}:`, e);
-        await logMeliEvent(db, {
-          eventType: 'meli_sync_batch',
-          entity: 'product',
-          entityId: product.id,
-          status: 'error',
-          message: e instanceof Error ? e.message : String(e),
-          payload: { title: product.title, ml_item_id: product.ml_item_id ?? null },
-        });
+        writes.push(this.eventStmt(db, product.id, 'error', e instanceof Error ? e.message : String(e), { title: product.title, ml_item_id: product.ml_item_id ?? null }));
+      }
+    }
+
+    if (writes.length) {
+      try {
+        await db.batch(writes);
+      } catch (e) {
+        console.error('[meli-sync] batch de escritura falló:', e);
       }
     }
 

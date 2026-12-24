@@ -43,7 +43,7 @@ export const POST: APIRoute = async ({ locals, request }) => {
     // El límite acota cada corrida para no exceder el wall-time de la función
     // ni el rate-limit de ML; el cursor avanza solo entre corridas.
     const url = new URL(request.url);
-    const limit = Math.min(500, Math.max(1, Number(url.searchParams.get("limit") ?? 150)));
+    const limit = Math.min(500, Math.max(1, Number(url.searchParams.get("limit") ?? 45)));
 
     const { results } = await env.DB.prepare(
       `SELECT * FROM products
