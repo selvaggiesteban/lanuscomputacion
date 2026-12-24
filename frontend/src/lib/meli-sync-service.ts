@@ -1,5 +1,5 @@
 import { MeliClient } from './meli';
-import { mapProductToMeli } from './meli-mapper';
+import { mapProductToMeli, toAbsoluteImageUrl } from './meli-mapper';
 import { logMeliEvent, type Product } from './d1';
 
 // ─── Categorías Mercado Libre ────────────────────────────────────────────────
@@ -156,6 +156,11 @@ export class MeliSyncService {
     if ((product.title ?? '').trim().length < 3) {
       return { success: true, action: 'skipped', message: 'invalid_title', eventPayload: { title: product.title } };
     }
+    // ML exige al menos una imagen para CUALQUIER listing_type (cause 173
+    // requiresPictures): sin thumbnail usable el ítem es imposible de publicar.
+    if (!toAbsoluteImageUrl(product.thumbnail)) {
+      return { success: true, action: 'skipped', message: 'no_picture', eventPayload: { title: product.title, thumbnail: product.thumbnail ?? null } };
+    }
 
     if (product.ml_item_id) {
       await this.client.request(`/items/${product.ml_item_id}`, 'PUT', {
@@ -171,8 +176,9 @@ export class MeliSyncService {
       return { success: true, action: 'created', mlItemId: item.id, eventPayload: { ml_item_id: item.id, category_id: categoryId } };
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      if (/173|listing_type/i.test(msg)) {
-        // Fallback: la categoría no acepta Premium (gold_special); reintenta Classic.
+      // Fallback solo para "listing type no permitido"; NO para requiresPictures
+      // (gold_pro también exige imágenes y el reintento duplica subrequests).
+      if (/173|listing_type/i.test(msg) && !/requiresPictures/i.test(msg)) {
         const item = await this.client.request<{ id: string }>('/items', 'POST', { ...payload, listing_type_id: 'gold_pro' });
         return { success: true, action: 'created', mlItemId: item.id, eventPayload: { ml_item_id: item.id, category_id: categoryId, listing_type: 'gold_pro' } };
       }

@@ -54,6 +54,13 @@ export function toAbsoluteImageUrl(raw: string | null | undefined): string | nul
   return `${SITE_URL}${url.startsWith('/') ? '' : '/'}${url}`;
 }
 
+// EAN válido para ML: 8, 12 o 13 dígitos (un EAN inválido tumba el ítem entero
+// con cause_id 7711 invalid_format). Mejor omitir que enviar basura.
+const EAN_RE = /^\d{8}$|^\d{12}$|^\d{13}$/;
+export function isValidEan(raw: string | null | undefined): boolean {
+  return EAN_RE.test((raw ?? '').trim());
+}
+
 // plain_text no admite marcado: dejamos el texto legible.
 function toPlainText(html: string): string {
   return html
@@ -105,7 +112,7 @@ export function mapProductToMeli(product: Product, meliCategoryId: string): Meli
     if (model) attributes.push({ id: 'MODEL', value_name: model.substring(0, TITLE_MAX) });
   }
   const ean = (product.ean ?? '').trim();
-  if (ean) attributes.push({ id: 'EAN', value_name: ean });
+  if (ean && isValidEan(ean)) attributes.push({ id: 'EAN', value_name: ean });
   if (attributes.length) item.attributes = attributes;
 
   return item;
