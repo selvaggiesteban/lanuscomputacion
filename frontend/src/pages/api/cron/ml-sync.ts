@@ -1,7 +1,7 @@
 import type { APIRoute } from "astro";
 import { requireAdmin } from "../../../lib/admin-auth";
 import { MeliClient } from "../../../lib/meli";
-import { MeliSyncService, resolveMeliCategoryId } from "../../../lib/meli-sync-service";
+import { MeliSyncService } from "../../../lib/meli-sync-service";
 import { type Product } from "../../../lib/d1";
 
 // POST /api/cron/ml-sync — sincronización total de productos con Mercado Libre
@@ -50,12 +50,14 @@ export const POST: APIRoute = async ({ locals, request }) => {
        WHERE status <> 'archived'
          AND (ml_item_id IS NULL OR ml_item_id = '')
          AND price > 0
+         AND thumbnail IS NOT NULL AND thumbnail <> ''
+         AND (ml_last_error_at IS NULL OR ml_last_error_at < datetime('now', '-1 day'))
        LIMIT ?`,
     ).bind(limit).all();
 
-    const candidates = (results as unknown as Product[]).filter(
-      (p) => resolveMeliCategoryId(p) !== null,
-    );
+    // La resolución de categoría (y sus skips con cooldown) vive en el servicio;
+    // acá sólo se acota el lote.
+    const candidates = results as unknown as Product[];
 
     const client = new MeliClient(env.DB, env.ML_CLIENT_ID ?? "", env.ML_CLIENT_SECRET ?? "");
     const svc = new MeliSyncService(client);

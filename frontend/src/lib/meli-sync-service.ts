@@ -316,6 +316,10 @@ export class MeliSyncService {
         } else if (res.action === 'skipped') {
           results.skipped++;
           writes.push(this.eventStmt(db, product.id, 'skipped', res.message ?? 'skipped', res.eventPayload));
+          // Sin categoría mapeable no se publicará jamás: cooldown 24h igual.
+          if (res.message === 'missing_category') {
+            writes.push(db.prepare("UPDATE products SET ml_last_error_at = datetime('now') WHERE id = ?").bind(product.id));
+          }
         } else {
           results.failed++;
         }
@@ -323,6 +327,9 @@ export class MeliSyncService {
         results.failed++;
         console.error(`Failed to sync ${product.title}:`, e);
         writes.push(this.eventStmt(db, product.id, 'error', e instanceof Error ? e.message : String(e), { title: product.title, ml_item_id: product.ml_item_id ?? null }));
+        // Cooldown 24h: un producto que falla (atributos de categoría faltantes,
+        // GTIN, etc.) no debe reintentarse cada corrida ni tapar a los sanos.
+        writes.push(db.prepare("UPDATE products SET ml_last_error_at = datetime('now') WHERE id = ?").bind(product.id));
       }
     }
 
