@@ -57,6 +57,13 @@
 
 **Criterio de salida:** 0 errores críticos de Product en Rich Results Test sobre 5 productos; sitemap con `lastmod` diferenciado; robots.txt activo sin pisar content-signals.
 
+> **Estado (24/12/2026):** 2.1–2.6 **desplegados y verificados en producción** (commit `7d0fa60` frontend + worker sync-elit `f1c46934`):
+> `lastmod` por producto con `last_api_update`→`created_at`; `gtin13` condicional con checksum EAN-13 (`lib/ean.ts`);
+> `shippingDetails` + `hasMerchantReturnPolicy` + seller url en el JSON-LD de producto; `robots.txt` propio
+> (Cloudflare lo fusiona prependiendo su bloque managed — comportamiento documentado, no pisado);
+> EAN inválido → `null` en origen (sync-elit). Pendiente 2.7 (CWV): PSI API sin key devuelve 429;
+> usar CrUX o API key cuando corresponda.
+
 ### Etapa 3 — On Page + Local (semanas 3–5)
 | # | Tarea | Detalle |
 |---|---|---|
@@ -139,7 +146,7 @@
 **SEO Técnico**
 - [x] Revisión de indexación (GSC 18/11 + refresco quincenal)
 - [ ] Optimización de velocidad (CWV baseline + fixes, 2.7)
-- [ ] Configuración de sitemap y robots.txt (P1 + P5, 2.1/2.5)
+- [x] Configuración de sitemap y robots.txt (P1 + P5 — desplegado 24/12/2026, commit `7d0fa60`)
 - [x] Revisión de errores y redirecciones (301 www→non-www, 404 fantasmas)
 - [x] Adaptación móvil (plantillas responsive)
 
