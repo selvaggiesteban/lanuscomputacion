@@ -4,12 +4,12 @@ import type { D1Database } from "@cloudflare/workers-types";
 export const GET: APIRoute = async ({ locals }) => {
   const DB = locals.runtime.env.DB as D1Database;
 
-  // Get all published products
-  let products: { slug: string; last_api_update: string | null }[] = [];
+  // Get all published products (lastmod real: last_api_update → created_at)
+  let products: { slug: string; last_api_update: string | null; created_at: string | null }[] = [];
   try {
     const { results } = await DB.prepare(
-      "SELECT slug, last_api_update FROM products WHERE status IN ('published','archived') ORDER BY last_api_update DESC"
-    ).all<{ slug: string; last_api_update: string | null }>();
+      "SELECT slug, last_api_update, created_at FROM products WHERE status IN ('published','archived') ORDER BY last_api_update DESC"
+    ).all<{ slug: string; last_api_update: string | null; created_at: string | null }>();
     products = results || [];
   } catch (e) {
     console.error("D1 Error in sitemap.xml.ts (products):", e);
@@ -256,11 +256,13 @@ export const GET: APIRoute = async ({ locals }) => {
 `;
   }
 
-  // Add products
+  // Add products (lastmod real por producto, no la fecha del request)
   for (const product of products) {
     const lastmod = product.last_api_update
       ? new Date(product.last_api_update).toISOString()
-      : now;
+      : product.created_at
+        ? new Date(product.created_at).toISOString()
+        : now;
     sitemap += `  <url>
     <loc>${baseUrl}/producto/${product.slug}</loc>
     <lastmod>${lastmod}</lastmod>

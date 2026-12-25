@@ -7,6 +7,9 @@ import AddToCartButton from '../../components/cart/AddToCartButton.tsx';
 import ProductGrid from '../../components/catalog/ProductGrid.astro';
 import { getProductBySlug, getProducts, getCachedActivePromotions, computePromoDiscount, getCachedActiveB2bRules } from '../../lib/d1';
 import { getB2bPrice } from '../../lib/b2b';
+import { isValidEan } from '../../lib/ean';
+
+const SKU_RE = /^[A-Za-z0-9\-_]{1,70}$/;
 
 const { slug } = Astro.params;
 const db = Astro.locals.runtime.env.DB;
@@ -55,8 +58,10 @@ const canonicalUrl = `https://lanuscomputacion.com/producto/${product.slug}`;
     name: product.title,
     description: product.description,
     image: ogImage || '/placeholder-product.svg',
-    sku: product.sku || product.external_id,
-    gtin13: product.ean || undefined,
+    sku: SKU_RE.test(product.sku || '') ? product.sku : (SKU_RE.test(product.external_id || '') ? product.external_id : undefined),
+    // GTIN solo si es publicable (GSC reporta error por EAN "0"/inválido);
+    // mejor omitir que enviar basura.
+    gtin13: isValidEan(product.ean) ? String(product.ean).trim() : undefined,
     brand: product.brand ? { "@type": "Brand", name: product.brand } : undefined,
     offers: {
       "@type": "Offer",
@@ -65,7 +70,35 @@ const canonicalUrl = `https://lanuscomputacion.com/producto/${product.slug}`;
       availability: product.available_qty > 0 ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
       seller: {
         "@type": "Organization",
-        name: "Lanús Computación"
+        name: "Lanús Computación",
+        url: "https://lanuscomputacion.com"
+      },
+      // Merchant Listings: envío y devoluciones alineados con las políticas
+      // públicas del sitio (politica-de-envios-y-devoluciones.astro).
+      shippingDetails: {
+        "@type": "OfferShippingDetails",
+        shippingRate: { "@type": "MonetaryAmount", value: 0, currency: "ARS" },
+        shippingDestination: { "@type": "DefinedRegion", addressCountry: "AR" },
+        deliveryTime: {
+          "@type": "ShippingDeliveryTime",
+          handlingTime: { "@type": "QuantitativeValue", minValue: 1, maxValue: 2, unitCode: "DAY" },
+          transitTime: { "@type": "QuantitativeValue", minValue: 1, maxValue: 3, unitCode: "DAY" },
+          cutOffTime: "14:00",
+          businessDays: {
+            "@type": "OpeningHoursSpecification",
+            dayOfWeek: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
+            opens: "09:00",
+            closes: "18:00"
+          }
+        }
+      },
+      hasMerchantReturnPolicy: {
+        "@type": "MerchantReturnPolicy",
+        applicableCountry: "AR",
+        returnPolicyCategory: "https://schema.org/MerchantReturnFiniteReturnWindow",
+        merchantReturnDays: 30,
+        returnMethod: "https://schema.org/ReturnByMail",
+        returnFees: "https://schema.org/FreeReturn"
       }
     }
   })} />

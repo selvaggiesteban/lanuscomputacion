@@ -1,4 +1,5 @@
 import type { Product } from './d1';
+import { isValidEan } from './ean';
 
 // Payload para POST /items según la documentación vigente de Mercado Libre
 // (developers.mercadolibre.com.ar → "List products"): title, category_id,
@@ -54,12 +55,9 @@ export function toAbsoluteImageUrl(raw: string | null | undefined): string | nul
   return `${SITE_URL}${url.startsWith('/') ? '' : '/'}${url}`;
 }
 
-// EAN válido para ML: 8, 12 o 13 dígitos (un EAN inválido tumba el ítem entero
-// con cause_id 7711 invalid_format). Mejor omitir que enviar basura.
-const EAN_RE = /^\d{8}$|^\d{12}$|^\d{13}$/;
-export function isValidEan(raw: string | null | undefined): boolean {
-  return EAN_RE.test((raw ?? '').trim());
-}
+// Validación EAN compartida con el sitemap/fichas SEO y sync-elit (lib/ean.ts):
+// checksum EAN-13 incluido, no solo largo.
+export { isValidEan, normalizeEan };
 
 // plain_text no admite marcado: dejamos el texto legible.
 function toPlainText(html: string): string {

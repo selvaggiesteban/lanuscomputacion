@@ -1,5 +1,6 @@
 import { calculatePriceFromElit } from "./pricing";
 import { mapElitToCategory } from "./category_mapping";
+import { normalizeEan } from "../../../frontend/src/lib/ean";
 
 function slugify(text: string): string {
   return text
@@ -28,7 +29,7 @@ export interface NormalizedProduct {
   internal_tax_pct: number;
   markup_pct: number;
   available_qty: number;
-  ean: string;
+  ean: string | null;
   weight: number;
   warranty: string;
   permalink: string;
@@ -115,7 +116,9 @@ export function normalizeElitProduct(elitProduct: Record<string, any>, dollarRat
     internal_tax_pct: pricing.internal_tax_pct,
     markup_pct: pricing.markup_pct,
     available_qty: stockTotal,
-    ean: String(elitProduct.ean ?? ""),
+    // P6: EAN inválido ("0", basura) → null en origen; el GTIN solo se publica
+    // si pasa validación (checksum EAN-13 incluido).
+    ean: normalizeEan(elitProduct.ean),
     weight: Number(elitProduct.peso ?? 0),
     warranty: String(elitProduct.garantia ?? ""),
     permalink: String(elitProduct.link ?? ""),
