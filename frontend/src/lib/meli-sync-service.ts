@@ -355,8 +355,9 @@ export class MeliSyncService {
         } else if (res.action === 'skipped') {
           results.skipped++;
           writes.push(this.eventStmt(db, product.id, 'skipped', res.message ?? 'skipped', res.eventPayload));
-          // Sin categoría mapeable no se publicará jamás: cooldown 24h igual.
-          if (res.message === 'missing_category') {
+          // Sin categoría mapeable ni imagen usable no se publicará jamás:
+          // cooldown 24h para que no repitan corrida tras corrida tapando la cola.
+          if (res.message === 'missing_category' || res.message === 'no_picture') {
             writes.push(db.prepare("UPDATE products SET ml_last_error_at = datetime('now') WHERE id = ?").bind(product.id));
           }
         } else {
