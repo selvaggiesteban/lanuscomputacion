@@ -85,6 +85,52 @@ export const POST: APIRoute = async ({ locals, request }) => {
   const resource: string | undefined = body?.resource;
   const orderIdMatch = resource?.match(/\/orders\/(\d+)/);
 
+  // Auto-pausa (app_config.ml_create_status=paused): ML notifica cambios de
+  // ítems con topic=items. Los ítems under_review NO aceptan cambio de status
+  // (cause 340); la notificación posterior al fin de la revisión reintenta la
+  // pausa, así ningún ítem queda activo si la config pide pausa.
+  const itemMatch = resource?.match(/\/items\/([A-Z]{2,3}\d+)/);
+  if (itemMatch && (!topic || /^items/.test(topic))) {
+    let pausedMode = false;
+    try {
+      const cfg = await db.prepare("SELECT value FROM app_config WHERE key = 'ml_create_status'").first<{ value: string }>();
+      pausedMode = cfg?.value === 'paused';
+    } catch {
+      // tabla ausente → sin auto-pausa
+    }
+    if (pausedMode) {
+      const mlItemId = itemMatch[1];
+      const client = new MeliClient(db, env.ML_CLIENT_ID ?? "", env.ML_CLIENT_SECRET ?? "");
+      try {
+        const item = await client.request<{ status?: string }>(`/items/${mlItemId}`);
+        if (item.status && item.status !== 'paused') {
+          await client.request(`/items/${mlItemId}`, 'PUT', { status: 'paused' });
+          await logMeliEvent(db, {
+            eventType: 'webhook_autopause',
+            entity: 'product',
+            entityId: mlItemId,
+            status: 'created',
+            message: `Item ${mlItemId} pausado por config (estaba ${item.status})`,
+            payload: {},
+          }).catch(() => {});
+        }
+        return json(200, { ok: true, autopause: true, itemId: mlItemId });
+      } catch (e: any) {
+        // 340 under_review: el status no es modificable todavía; otra
+        // notificación (fin de revisión) lo reintentará.
+        await logMeliEvent(db, {
+          eventType: 'webhook_autopause',
+          entity: 'product',
+          entityId: mlItemId,
+          status: 'warning',
+          message: `No se pudo pausar ${mlItemId}: ${String(e?.message ?? e).slice(0, 300)}`,
+          payload: {},
+        }).catch(() => {});
+        return json(200, { ok: true, autopause: false, itemId: mlItemId });
+      }
+    }
+  }
+
   // Solo procesamos topics de órdenes; el resto se ignora benignamente
   if (!orderIdMatch || (topic && !/^orders(_v2)?$/.test(topic))) {
     await logMeliEvent(db, {
