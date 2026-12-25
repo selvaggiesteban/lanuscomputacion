@@ -1,5 +1,5 @@
 import { MeliClient } from './meli';
-import { mapProductToMeli, toAbsoluteImageUrl } from './meli-mapper';
+import { mapProductToMeli, toAbsoluteImageUrl, type MeliItem } from './meli-mapper';
 import { logMeliEvent, type Product } from './d1';
 
 // ─── Categorías Mercado Libre ────────────────────────────────────────────────
@@ -138,12 +138,40 @@ export class MeliSyncService {
     this.client = client;
   }
 
+  // Crea el ítem en ML (con fallback de listing_type) y, si la config pide
+  // publicaciones pausadas, lo deja en status=paused. Un fallo al pausar NO
+  // debe descartar el ítem creado (evita duplicados en la corrida siguiente).
+  private async createItem(payload: MeliItem, pauseNew: boolean): Promise<{ item: { id: string }; paused: boolean }> {
+    let item: { id: string };
+    try {
+      item = await this.client.request<{ id: string }>('/items', 'POST', payload);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      if (/173|listing_type/i.test(msg) && !/requiresPictures/i.test(msg)) {
+        item = await this.client.request<{ id: string }>('/items', 'POST', { ...payload, listing_type_id: 'gold_pro' });
+      } else {
+        throw e;
+      }
+    }
+    let paused = false;
+    if (pauseNew) {
+      try {
+        await this.client.request(`/items/${item.id}`, 'PUT', { status: 'paused' });
+        paused = true;
+      } catch (e) {
+        console.error(`[meli] ítem ${item.id} creado pero no pausado:`, e);
+      }
+    }
+    return { item, paused };
+  }
+
   // Versión sin escrituras D1: devuelve el resultado y el payload del evento
   // para que syncAllProducts los escriba en un solo batch (ahorra subrequests:
   // el plan free limita 50 subrequests por invocación del Worker).
   async syncProductDry(
     product: Product,
     meliCategoryId: string | null,
+    pauseNew = false,
   ): Promise<SyncProductResult & { eventPayload?: unknown }> {
     const categoryId = meliCategoryId ?? resolveMeliCategoryId(product);
 
@@ -171,19 +199,13 @@ export class MeliSyncService {
     }
 
     const payload = mapProductToMeli(product, categoryId);
-    try {
-      const item = await this.client.request<{ id: string }>('/items', 'POST', payload);
-      return { success: true, action: 'created', mlItemId: item.id, eventPayload: { ml_item_id: item.id, category_id: categoryId } };
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      // Fallback solo para "listing type no permitido"; NO para requiresPictures
-      // (gold_pro también exige imágenes y el reintento duplica subrequests).
-      if (/173|listing_type/i.test(msg) && !/requiresPictures/i.test(msg)) {
-        const item = await this.client.request<{ id: string }>('/items', 'POST', { ...payload, listing_type_id: 'gold_pro' });
-        return { success: true, action: 'created', mlItemId: item.id, eventPayload: { ml_item_id: item.id, category_id: categoryId, listing_type: 'gold_pro' } };
-      }
-      throw e;
-    }
+    const { item, paused } = await this.createItem(payload, pauseNew);
+    return {
+      success: true,
+      action: 'created',
+      mlItemId: item.id,
+      eventPayload: { ml_item_id: item.id, category_id: categoryId, listing_status: paused ? 'paused' : 'active' },
+    };
   }
 
   // Statement INSERT de evento listo para db.batch() (mismo shape que logMeliEvent).
@@ -257,7 +279,14 @@ export class MeliSyncService {
       }
 
       const payload = mapProductToMeli(product, categoryId);
-      const item = await this.client.request<{ id: string }>('/items', 'POST', payload);
+      let pauseNew = false;
+      try {
+        const cfg = await db.prepare("SELECT value FROM app_config WHERE key = 'ml_create_status'").first<{ value: string }>();
+        pauseNew = cfg?.value === 'paused';
+      } catch {
+        // tabla ausente → comportamiento por defecto (activo)
+      }
+      const { item } = await this.createItem(payload, pauseNew);
 
       // Vincula el ítem creado con el producto local.
       await db.prepare('UPDATE products SET ml_item_id = ? WHERE id = ?')
@@ -303,9 +332,19 @@ export class MeliSyncService {
     // subrequests por invocación del plan free.
     const writes: D1PreparedStatement[] = [];
 
+    // app_config.ml_create_status = 'paused' → los ítems nuevos nacen pausados
+    // en ML (la sincronización de precios/stock sigue corriendo igual).
+    let pauseNew = false;
+    try {
+      const cfg = await db.prepare("SELECT value FROM app_config WHERE key = 'ml_create_status'").first<{ value: string }>();
+      pauseNew = cfg?.value === 'paused';
+    } catch {
+      // tabla ausente → comportamiento por defecto (activo)
+    }
+
     for (const product of products) {
       try {
-        const res = await this.syncProductDry(product, meliCategoryId);
+        const res = await this.syncProductDry(product, meliCategoryId, pauseNew);
         if (res.action === 'created') {
           results.created++;
           writes.push(db.prepare('UPDATE products SET ml_item_id = ? WHERE id = ?').bind(res.mlItemId, product.id));
