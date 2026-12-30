@@ -55,6 +55,7 @@ export const POST: APIRoute = async ({ locals, request }) => {
          AND thumbnail IS NOT NULL AND thumbnail <> ''
          AND thumbnail NOT LIKE '%placeholder%'
          AND (ml_last_error_at IS NULL OR ml_last_error_at < datetime('now', '-1 day'))
+         AND (ml_publish_skip IS NULL OR ml_publish_skip = '')
        ORDER BY rowid
        LIMIT ?`,
     ).bind(limit).all();

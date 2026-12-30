@@ -59,6 +59,27 @@ export function toAbsoluteImageUrl(raw: string | null | undefined): string | nul
 // checksum EAN-13 incluido, no solo largo.
 export { isValidEan, normalizeEan };
 
+/**
+ * Imagen utilizable del producto: thumbnail real o primera imagen válida de
+ * `images[]` (JSON). ML exige al menos una imagen para publicar.
+ */
+export function usableImage(product: { thumbnail?: string | null; images?: string | null }): string | null {
+  const fromThumb = toAbsoluteImageUrl(product.thumbnail);
+  if (fromThumb) return fromThumb;
+  try {
+    const arr = JSON.parse(product.images || '[]');
+    if (Array.isArray(arr)) {
+      for (const raw of arr) {
+        const u = toAbsoluteImageUrl(typeof raw === 'string' ? raw : (raw as { url?: string })?.url);
+        if (u) return u;
+      }
+    }
+  } catch {
+    // images no es JSON válido → solo thumbnail
+  }
+  return null;
+}
+
 // plain_text no admite marcado: dejamos el texto legible.
 function toPlainText(html: string): string {
   return html
@@ -69,7 +90,7 @@ function toPlainText(html: string): string {
 }
 
 export function mapProductToMeli(product: Product, meliCategoryId: string): MeliItem {
-  const picture = toAbsoluteImageUrl(product.thumbnail);
+  const picture = usableImage(product);
 
   const title = (product.title ?? '').trim().substring(0, TITLE_MAX);
   const brand = (product.brand ?? '').trim();
