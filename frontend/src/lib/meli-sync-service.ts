@@ -233,7 +233,25 @@ export class MeliSyncService {
       sent.add(aid);
     }
 
-    const { item, paused } = await this.createItem(payload, pauseNew);
+    let created: { item: { id: string }; paused: boolean };
+    try {
+      created = await this.createItem(payload, pauseNew);
+    } catch (e) {
+      // Atributos requeridos/condicionales que ML exige al publicar y que
+      // nuestros datos no tienen (3704/7810/147): determinístico por producto,
+      // estacionar en vez de reintentar cada 24 h con el mismo error.
+      const msg = e instanceof Error ? e.message : String(e);
+      if (/missing_catalog_required|missing_conditional_required|missing_required/i.test(msg)) {
+        return {
+          success: true,
+          action: 'skipped',
+          message: 'missing_attributes',
+          eventPayload: { title: product.title, category_id: categoryId, ml_error: msg.slice(0, 300) },
+        };
+      }
+      throw e;
+    }
+    const { item, paused } = created;
     return {
       success: true,
       action: 'created',
