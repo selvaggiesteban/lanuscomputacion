@@ -25,6 +25,20 @@ import BaseLayout from '../layouts/BaseLayout.astro';
       </section>
 
       <section>
+        <h2 class="text-lg font-semibold text-ml-text mb-2">Analítica (PostHog)</h2>
+        <p class="mb-2">
+          Usamos <strong>PostHog</strong> para entender cómo se usa el sitio: páginas vistas, clics,
+          embudos de compra y grabaciones de sesión anónimas. La ingesta pasa por nuestro propio
+          dominio (<code>/ingest</code>) hacia los servidores de PostHog (UE).
+        </p>
+        <ul class="list-disc list-inside space-y-1">
+          <li><strong>Datos recopilados:</strong> comportamiento de navegación agregado, eventos de carrito/checkout y ventas registradas. No pedimos ni guardamos datos de tarjetas.</li>
+          <li><strong>Grabación de sesiones:</strong> se graban interacciones de navegación para mejorar la UX; no se capturan teclas ni campos de texto sensibles.</li>
+          <li><strong>Cómo desactivarla:</strong> bloqueando scripts de terceros o deshabilitando JavaScript para este sitio en su navegador.</li>
+        </ul>
+      </section>
+
+      <section>
         <h2 class="text-lg font-semibold text-ml-text mb-2">Gestión de cookies</h2>
         <p>
           Puede configurar su navegador para rechazar cookies o notificarle cuando se envíen.

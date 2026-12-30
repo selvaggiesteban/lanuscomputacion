@@ -174,6 +174,13 @@ export default function CartContent() {
   };
 
   const handleOrder = async (method: "transferencia" | "efectivo") => {
+    // Analytics (PostHog): inicio de checkout con los ítems del carrito.
+    const ph = (window as unknown as { posthog?: { capture: (e: string, p?: Record<string, unknown>) => void } }).posthog;
+    ph?.capture("checkout_started", {
+      method,
+      items: items.length,
+      total: items.reduce((acc, i) => acc + (i.promo_price ?? i.price) * i.quantity, 0),
+    });
     setCheckingOut(true);
     setError("");
     try {

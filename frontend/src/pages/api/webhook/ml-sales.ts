@@ -1,6 +1,7 @@
 import type { APIRoute } from "astro";
 import { MeliClient } from "../../../lib/meli";
 import { logMeliEvent } from "../../../lib/d1";
+import { captureServer } from "../../../lib/posthog-server";
 
 // POST /api/webhook/ml-sales — notificaciones de Mercado Libre (orders_v2).
 // Auth: query param ?token=<DIGEST_TOKEN>. Las notificaciones de topics de ML
@@ -256,6 +257,17 @@ export const POST: APIRoute = async ({ locals, request }) => {
         message: `Venta ML ${externalId}: ${orderRow.status}, total ${orderRow.total_price}`,
         payload: JSON.stringify(order),
       }).catch(() => {});
+
+      // Analytics server-side: venta registrada vía Mercado Libre.
+      await captureServer(`ml-order-${externalId}`, "order_created", {
+        order_id: localOrderId,
+        ml_order_id: externalId,
+        channel: "mercadolibre",
+        status: localStatus,
+        total: orderRow.total_price,
+        currency: "ARS",
+        items: order.order_items?.length ?? 0,
+      });
     }
 
     return json(200, { ok: true, orderId: localOrderId, mlOrderId: externalId, status: localStatus });

@@ -38,6 +38,15 @@ export default function AddToCartButton({ productId, title, price, promoPrice, c
       thumbnail,
       slug,
     }, qty);
+    // Analytics (PostHog): el snippet global existe solo si hay token configurado.
+    const ph = (window as unknown as { posthog?: { capture: (e: string, p?: Record<string, unknown>) => void } }).posthog;
+    ph?.capture("add_to_cart", {
+      product_id: productId,
+      title,
+      price,
+      quantity: qty,
+      category_id: categoryId ?? null,
+    });
     setAdded(true);
     setTimeout(() => setAdded(false), 2000);
   };
