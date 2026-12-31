@@ -4,7 +4,7 @@ import { getAllCategoriesTree } from "../lib/d1";
 
 const BASE_URL = "https://lanuscomputacion.com";
 
-// Páginas estáticas indexables. Sin /nfc/guia ni páginas de cuenta/recuperación
+// Páginas estáticas indexables. Sin páginas de cuenta/recuperación
 // (el login/registro/recuperación no deben estar en el sitemap).
 const STATIC_PAGES: { path: string; changefreq: string; priority: string }[] = [
   { path: "/", changefreq: "daily", priority: "1.0" },

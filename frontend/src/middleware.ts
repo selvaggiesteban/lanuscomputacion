@@ -116,8 +116,8 @@ async function canonicalRedirect(request: Request, env: any): Promise<Response |
 // ── Edge cache for public catalog pages (D1 quota protection) ──────────────
 // Rendered HTML is stored at the Cloudflare edge via the Cache API so repeat
 // visits and crawlers never execute D1 queries (free tier: 5M rows_read/day).
-// Never cached: /admin*, /api*, /p/* (NFC writes a scan row per visit),
-// account/cart/checkout pages, non-200 responses and Set-Cookie responses.
+// Never cached: /admin*, /api*, account/cart/checkout pages, non-200
+// responses and Set-Cookie responses.
 // Los TTL están alineados con el sync horario de Mercado Libre: con15-60 min
 // de frescura como máximo y un corte de consumo de D1 de ~90% por visita
 // repetida. Cada render frío escanea products completa; con5 min de TTL y

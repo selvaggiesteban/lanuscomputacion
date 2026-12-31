@@ -7,7 +7,7 @@
 [![Cloudflare](https://img.shields.io/badge/Cloudflare-Pages_%2B_D1-F38020?style=flat-square&logo=cloudflare&logoColor=white)](https://pages.cloudflare.com)
 [![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)](#license)
 
-A full-stack, edge-native e-commerce platform built for a real retail business — combining product catalog management, B2B wholesale pricing, NFC-powered in-store engagement, and multi-channel messaging in a single deployment that runs entirely on Cloudflare's global edge network.
+A full-stack, edge-native e-commerce platform built for a real retail business — combining product catalog management, B2B wholesale pricing, and multi-channel messaging in a single deployment that runs entirely on Cloudflare's global edge network.
 
 > **Live site:** [lanuscomputacion.com](https://lanuscomputacion.com)
 
@@ -40,7 +40,7 @@ This platform powers the online operations of a computer retail and services bus
 
 1. **Edge-first performance** — Every request is served from Cloudflare's edge: server-side rendering with Astro, a middleware-driven edge cache for public pages, and a globally distributed CDN by default.
 2. **Zero-ops infrastructure** — No servers to provision, patch, or scale. The entire stack (frontend, APIs, database, background jobs, CDN) runs on Cloudflare's free tier and is kept within its limits by design (see [Performance & D1 Free-Tier Protection](#performance--d1-free-tier-protection)).
-3. **Business-ready features** — B2B wholesale rules, discount coupons, installment pricing, promotional campaigns, and offline-to-online NFC bridges out of the box.
+3. **Business-ready features** — B2B wholesale rules, discount coupons, installment pricing, and promotional campaigns out of the box.
 
 ## Architecture
 
@@ -98,14 +98,6 @@ This platform powers the online operations of a computer retail and services bus
 - Installment pricing display (cuotas sin interés) driven by store configuration
 - Dollar-rate-aware price recalculation for imported goods
 
-### NFC In-Store Engagement
-
-- **20 programmable NTAG213 cards** mapped to landing pages (`/p/01` … `/p/20`)
-- Scan analytics dashboard (per-card hit counts, 30-day rolling stats)
-- QR fallback for devices without NFC
-- Full admin CRUD for card targets, titles, colors, and activation state
-- Programming guide at `/nfc/guia`
-
 ### Messaging & Communications
 
 - Multi-channel message center: **WhatsApp, Telegram, Messenger, Email, SMS**
@@ -119,7 +111,7 @@ This platform powers the online operations of a computer retail and services bus
 - Product, category, order, coupon, and promotion management
 - Price monitoring board (cost vs. list vs. dollar rate)
 - Store configuration (shipping thresholds, currency, installment settings)
-- Full NFC and messaging module administration
+- Full messaging module administration
 - B2B rules editor and account approval panel
 
 ## Tech Stack
@@ -205,7 +197,7 @@ Open `http://localhost:4321`.
 
 | Binding | Type | Where | Purpose |
 |---|---|---|---|
-| `DB` | D1 database | Pages + sync-elit | Catalog, orders, users, NFC, messaging |
+| `DB` | D1 database | Pages + sync-elit | Catalog, orders, users, messaging |
 | `SESSION` | KV namespace | Pages | Astro session storage |
 | `AI` | Workers AI | sync-elit | Product data enrichment |
 | `caches.default` | Cache API | Pages middleware | Edge cache for public pages |
@@ -251,10 +243,10 @@ npx wrangler d1 execute lanus-catalog --remote --file=./migrations/<NNNN_name>.s
 | 008 | B2B rules moved to database |
 | 009 | Store configuration |
 | 010–011 | Performance indexes |
-| 012 | NFC cards + scan analytics (20 NTAG213 seeds) |
 | 013 | Messaging system (channels, contacts, templates) |
 | 014 | Contact import (validated against enrichment rules) |
 | 015 | Composite indexes for catalog hot paths (home, price, category) |
+| 026–027 | ML price-sync dirty queue · drop legacy NFC tables and indexes |
 
 ## Performance & D1 Free-Tier Protection
 
@@ -271,7 +263,7 @@ Public pages are rendered once and then served from the Cloudflare edge — a ca
 | `/categoria/*`, `/producto/*` | 5 min | Catalog freshness vs. cost |
 | `/busqueda/*` | 2 min | Query strings vary |
 | `/servicios*`, legal/info pages, `/b2b`, `/sitemap.xml` | 1 h | Nearly static |
-| `/admin*`, `/api*`, `/p/*` (NFC), account/cart pages | never | Auth-sensitive, write-on-visit, or personalized |
+| `/admin*`, `/api*`, account/cart pages | never | Auth-sensitive, write-on-visit, or personalized |
 
 Responses carry an `X-Cache: HIT | MISS` header for verification, and `Set-Cookie` responses are never cached.
 
@@ -347,7 +339,6 @@ Runs every hour on a cron trigger:
 
 - **D1 quota watchdog** — GitHub Actions workflow alerting on `rowsRead` consumption (see [Performance](#performance--d1-free-tier-protection))
 - **Edge cache headers** — `X-Cache: HIT/MISS` on every cached route for instant verification
-- **NFC scan analytics** — per-card hit counts and rolling 30-day stats in the admin dashboard
 - **Application logs** — structured `console.log`/`console.error` in Workers and Pages Functions, viewable in the Cloudflare dashboard
 
 ## Key Engineering Highlights
@@ -370,7 +361,7 @@ This repository demonstrates end-to-end ownership of a production web platform:
 - **Cloud infrastructure** — Edge computing, Cache API, DNS, WAF, and zero-downtime deployments on Cloudflare
 - **DevOps / CI-CD** — Git-driven trunk-based delivery with automated deploys and an analytics-based quota watchdog
 - **Security** — Parameterized queries, TLS hardening, server-side price validation
-- **Product thinking** — B2B pricing logic, promotions engine, and physical-to-digital NFC experiences
+- **Product thinking** — B2B pricing logic and promotions engine
 
 ## Author
 
