@@ -1,34 +1,35 @@
 /**
- * Dollar rate provider — modular design for multiple sources.
+ * Dollar rate provider — official BCRA exchange rate (Estadísticas Cambiarias v1.0).
  *
- * Currently supports:
- *   - BCRA official exchange rate (Estadísticas Cambiarias v1.0)
+ * No fallback: if the BCRA API fails we return null and the sync aborts.
+ * The next scheduled run retries automatically (wait for the API to recover).
  *
  * Usage:
  *   const rate = await getDollarRate();
  */
 
 const BCRA_URL = "https://api.bcra.gob.ar/estadisticascambiarias/v1.0/Cotizaciones/USD";
-const FALLBACK_RATE = 1200;
 
 export interface DollarRateResult {
   rate: number;
-  source: "bcra" | "fallback";
+  source: "bcra";
   fetchedAt: string;
 }
 
 /**
  * Fetch the official USD/ARS rate from BCRA (Estadísticas Cambiarias v1.0).
+ * Returns null on any failure so callers can skip the run without writing
+ * a bogus rate or recalculating prices.
  */
-async function fetchBcraRate(): Promise<DollarRateResult> {
+async function fetchBcraRate(): Promise<DollarRateResult | null> {
   try {
     const resp = await fetch(BCRA_URL, {
       headers: { Accept: "application/json" },
     });
 
     if (!resp.ok) {
-      console.warn(`[dollar_rate] BCRA HTTP ${resp.status}`);
-      return { rate: FALLBACK_RATE, source: "fallback", fetchedAt: new Date().toISOString() };
+      console.warn(`[dollar_rate] BCRA HTTP ${resp.status} — sync skipped, retrying next run`);
+      return null;
     }
 
     const data = await resp.json() as {
@@ -40,19 +41,18 @@ async function fetchBcraRate(): Promise<DollarRateResult> {
       return { rate: cotizacion, source: "bcra", fetchedAt: new Date().toISOString() };
     }
 
-    console.warn("[dollar_rate] BCRA returned no valid rate");
-    return { rate: FALLBACK_RATE, source: "fallback", fetchedAt: new Date().toISOString() };
+    console.warn("[dollar_rate] BCRA returned no valid rate — sync skipped, retrying next run");
+    return null;
   } catch (err) {
-    console.error("[dollar_rate] BCRA fetch error:", err);
-    return { rate: FALLBACK_RATE, source: "fallback", fetchedAt: new Date().toISOString() };
+    console.error("[dollar_rate] BCRA fetch error — sync skipped, retrying next run:", err);
+    return null;
   }
 }
 
 /**
- * Get dollar rate from the best available source.
- * Extend this function to add more providers in the future.
+ * Get the official dollar rate from BCRA, or null if unavailable.
  */
-export async function getDollarRate(): Promise<DollarRateResult> {
+export async function getDollarRate(): Promise<DollarRateResult | null> {
   return fetchBcraRate();
 }
 

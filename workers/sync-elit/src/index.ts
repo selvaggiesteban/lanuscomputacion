@@ -20,7 +20,6 @@ export interface Env {
 }
 
 const DEFAULT_MARKUP = 30;
-const DOLLAR_CHANGE_THRESHOLD = 2; // percent
 
 export default {
   async scheduled(_event: ScheduledEvent, env: Env, _ctx: ExecutionContext) {
@@ -68,8 +67,9 @@ async function saveDollarRateHistoryAndCheck(
   }
 
   const changePct = Math.abs(dollarRateChange(previousRate, newRate));
+  // Recalculate on ANY change of the BCRA rate, no minimum threshold.
   return {
-    changed: changePct >= DOLLAR_CHANGE_THRESHOLD,
+    changed: Math.abs(newRate - previousRate) > 0.0001,
     previousRate,
     changePct,
   };
@@ -181,6 +181,11 @@ async function runSync(env: Env) {
   const d1 = new D1Client(env.lanus_catalog);
 
   const dollarRate = await getDollarRate();
+  if (!dollarRate) {
+    // Sin fallback: si BCRA no responde, no tocamos nada y esperamos la próxima corrida.
+    console.warn("[sync-elit] BCRA rate unavailable — aborting sync, waiting for next run");
+    return;
+  }
   console.log(`[sync-elit] Dollar rate: $${dollarRate.rate} (${dollarRate.source})`);
 
   const rateCheck = await saveDollarRateHistoryAndCheck(env.lanus_catalog, dollarRate.rate, dollarRate.source);

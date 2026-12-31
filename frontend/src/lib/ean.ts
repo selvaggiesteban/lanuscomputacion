@@ -26,16 +26,22 @@ export function ean13ChecksumValid(code: string): boolean {
  * válido. ML rechaza identificadores con checksum inválido (cause 7711
  * invalid_format) — mejor omitir que enviar basura.
  */
-export function isValidEan(raw: string | null | undefined): boolean {
-  const s = (raw ?? '').trim();
+export function isValidEan(raw: unknown): boolean {
+  const s = toEanString(raw);
   if (/^\d{8}$/.test(s)) return checksumValid(s, 8);
   if (/^\d{12}$/.test(s)) return checksumValid(s, 12);
   return checksumValid(s, 13);
 }
 
+/** Convierte el EAN de cualquier fuente (string o número) a string seguro. */
+function toEanString(raw: unknown): string {
+  if (raw === null || raw === undefined) return '';
+  return String(raw).trim();
+}
+
 /** Devuelve el EAN saneado o null si no es publicable como GTIN. */
-export function normalizeEan(raw: string | null | undefined): string | null {
-  const s = (raw ?? '').trim();
+export function normalizeEan(raw: unknown): string | null {
+  const s = toEanString(raw);
   if (!s) return null;
   return isValidEan(s) ? s : null;
 }
