@@ -148,6 +148,9 @@ interface SyncedProductRow {
   price: number;
   cost_price: number;
   dollar_rate: number;
+  iva_pct: number;
+  internal_tax_pct: number;
+  markup_pct: number;
   available_qty: number;
 }
 
@@ -160,6 +163,9 @@ function upsertChangesRow(current: SyncedProductRow, incoming: NormalizedProduct
   if (Math.abs(current.price - incoming.price) > 0.01) return true;
   if (Math.abs(current.cost_price - incoming.cost_price) > 0.01) return true;
   if (Math.abs(current.dollar_rate - incoming.dollar_rate) > 0.01) return true;
+  if (Math.abs(current.iva_pct - incoming.iva_pct) > 0.01) return true;
+  if (Math.abs(current.internal_tax_pct - incoming.internal_tax_pct) > 0.01) return true;
+  if (Math.abs(current.markup_pct - incoming.markup_pct) > 0.01) return true;
   if (current.available_qty !== incoming.available_qty) return true;
   return false;
 }
@@ -205,7 +211,7 @@ async function runSync(env: Env) {
   // The free tier counts every written row, so only upsert products whose
   // synced columns actually differ from what is already in the database.
   const { results: currentRows } = await env.lanus_catalog.prepare(
-    `SELECT id, title, slug, status, price, cost_price, dollar_rate, available_qty
+    `SELECT id, title, slug, status, price, cost_price, dollar_rate, iva_pct, internal_tax_pct, markup_pct, available_qty
      FROM products WHERE provider = 'elit'`
   ).all<SyncedProductRow>();
   const currentById = new Map(currentRows.map((row): [string, SyncedProductRow] => [row.id, row]));
@@ -230,14 +236,15 @@ async function runSync(env: Env) {
 
       statements.push(
         env.lanus_catalog.prepare(
-          `INSERT INTO products (id, external_id, title, slug, description, category_id, category_name, subcategory_name, status, price, cost_price, currency, dollar_rate, brand, ean, available_qty, permalink, thumbnail, provider, provider_store, sku, last_api_update)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+          `INSERT INTO products (id, external_id, title, slug, description, category_id, category_name, subcategory_name, status, price, cost_price, currency, dollar_rate, iva_pct, internal_tax_pct, markup_pct, brand, ean, available_qty, permalink, thumbnail, provider, provider_store, sku, last_api_update)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
            ON CONFLICT(id) DO UPDATE SET
-           title=excluded.title, slug=excluded.slug, price=excluded.price, available_qty=excluded.available_qty, cost_price=excluded.cost_price, dollar_rate=excluded.dollar_rate, status=excluded.status, last_api_update=datetime('now')`
+           title=excluded.title, slug=excluded.slug, price=excluded.price, available_qty=excluded.available_qty, cost_price=excluded.cost_price, dollar_rate=excluded.dollar_rate, iva_pct=excluded.iva_pct, internal_tax_pct=excluded.internal_tax_pct, markup_pct=excluded.markup_pct, status=excluded.status, last_api_update=datetime('now')`
         ).bind(
           product.id, product.external_id, product.title, product.slug, product.description,
           product.category_id, product.category_name, product.subcategory_name, "published",
-          product.price, product.cost_price, product.currency, product.dollar_rate, product.brand,
+          product.price, product.cost_price, product.currency, product.dollar_rate,
+          product.iva_pct, product.internal_tax_pct, product.markup_pct, product.brand,
           product.ean, product.available_qty, product.permalink, product.thumbnail, product.provider,
           product.provider_store, product.sku
         )
