@@ -142,6 +142,15 @@ const STALE_TTL = 604800; // 7 days
 
 // Bump this to invalidate every edge cache entry at once (deploy-time cache bust).
 const CACHE_VERSION = 'v7-20261231';
+// Copias stale de versiones anteriores: si D1 no responde (p. ej. límite diario
+// free tier agotado) se sirve la última copia buena conocida en vez de un 503.
+const FALLBACK_CACHE_VERSIONS = [
+  'v6-20261231',
+  'v5-20261231',
+  'v4-20261224',
+  'v3-20261216',
+  'v2-20261216',
+];
 
 function matchCacheRule(pathname: string) {
   // Match against path only (without query string) so /categoria/todas?page=2
@@ -157,14 +166,14 @@ function matchCacheRule(pathname: string) {
 // filtrada por brand/min_price/max_price/sort/page nunca reciba la versi?n sin
 // filtrar cacheada. Antes se conservaban solo page/sort y los filtros serv?an
 // HTML incorrecto desde el edge.
-function cacheKeyUrl(url: URL): URL {
+function cacheKeyUrl(url: URL, version = CACHE_VERSION): URL {
   const normalizedUrl = new URL(url);
   normalizedUrl.search = '';
   const entries = Array.from(url.searchParams.entries()).sort(([a], [b]) => a.localeCompare(b));
   for (const [key, value] of entries) {
     if (key !== 'cv') normalizedUrl.searchParams.append(key, value);
   }
-  normalizedUrl.searchParams.set('cv', CACHE_VERSION);
+  normalizedUrl.searchParams.set('cv', version);
   return normalizedUrl;
 }
 
@@ -172,8 +181,8 @@ function cacheKeyFor(url: URL): Request {
   return new Request(cacheKeyUrl(url));
 }
 
-function staleKeyFor(url: URL): Request {
-  const normalizedUrl = cacheKeyUrl(url);
+function staleKeyFor(url: URL, version = CACHE_VERSION): Request {
+  const normalizedUrl = cacheKeyUrl(url, version);
   return new Request(new URL(`/__stale${normalizedUrl.pathname}${normalizedUrl.search}`, normalizedUrl));
 }
 
@@ -302,16 +311,19 @@ export const onRequest = defineMiddleware(async (context, next) => {
     console.error(`[render] ${context.request.method} ${pathname} failed:`, err?.message || err);
 
     if (rule && cache) {
-      try {
-        const stale = await cache.match(staleKeyFor(new URL(context.request.url)));
-        if (stale) {
-          const headers = new Headers(stale.headers);
-          headers.set('X-Cache', 'STALE');
-          headers.set('Cache-Control', 'no-store');
-          return new Response(stale.body, { status: 200, headers });
+      for (const version of [CACHE_VERSION, ...FALLBACK_CACHE_VERSIONS]) {
+        try {
+          const stale = await cache.match(staleKeyFor(new URL(context.request.url), version));
+          if (stale) {
+            const headers = new Headers(stale.headers);
+            headers.set('X-Cache', 'STALE');
+            headers.set('X-Cache-Version', version);
+            headers.set('Cache-Control', 'no-store');
+            return new Response(stale.body, { status: 200, headers });
+          }
+        } catch {
+          // Esta versión no tiene copia stale → probar la siguiente
         }
-      } catch {
-        // Stale copy unavailable → friendly fallback below
       }
     }
 
