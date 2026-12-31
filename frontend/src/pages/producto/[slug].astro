@@ -29,7 +29,9 @@ const promoPrice = promoResult?.promoPrice ?? product.price;
 const b2bRules = await getCachedActiveB2bRules(db);
 const b2bInfo = getB2bPrice(b2bRules, product.category_name, product.price, promoPrice);
 
-const consult = product.available_qty <= 0 || product.status === 'archived';
+// "Consultar precio": sin stock, archivado o sin precio cargado (datos rotos
+// o productos a consultar) — nunca se muestra un precio inválido.
+const consult = product.available_qty <= 0 || product.status === 'archived' || !product.price || product.price <= 0;
 
 const relatedProducts = (await getProducts(db, {
   category: product.category_id,
@@ -63,7 +65,7 @@ const canonicalUrl = `https://lanuscomputacion.com/producto/${product.slug}`;
     // mejor omitir que enviar basura.
     gtin13: isValidEan(product.ean) ? String(product.ean).trim() : undefined,
     brand: product.brand ? { "@type": "Brand", name: product.brand } : undefined,
-    offers: {
+    offers: product.price && product.price > 0 ? {
       "@type": "Offer",
       priceCurrency: "ARS",
       price: product.price,
@@ -100,7 +102,7 @@ const canonicalUrl = `https://lanuscomputacion.com/producto/${product.slug}`;
         returnMethod: "https://schema.org/ReturnByMail",
         returnFees: "https://schema.org/FreeReturn"
       }
-    }
+    } : undefined
   })} />
 
   <div class="ml-container">
