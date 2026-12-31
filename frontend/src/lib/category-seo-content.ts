@@ -116,7 +116,7 @@ export const CATEGORY_SEO_CONTENT: Record<string, CategorySeoContent> = {
         body: 'Trabajamos con fabricantes como Kingston, Western Digital, Seagate, Crucial, Sandisk y Lexar. Además de la capacidad, mirá la interfaz, la velocidad declarada y la resistencia del modelo. Para respaldos importantes conviene mantener copias en dos medios distintos y revisar periódicamente la salud del disco con herramientas del sistema.',
       },
       {
-        heading: 'Precios actualizados y entrega en Lanús',
+        heading: 'Precios de discos y entrega en Lanús',
         body: 'El stock y los precios se actualizan junto con la cotización del dólar BCRA. Podés comprar online o consultarnos por WhatsApp para confirmar compatibilidad con tu PC o notebook. Entregamos en Lanús, Zona Sur y AMBA, y ofrecemos precios mayoristas a cuentas B2B y revendedores.',
       },
     ],
@@ -142,7 +142,7 @@ export const CATEGORY_SEO_CONTENT: Record<string, CategorySeoContent> = {
         body: 'Ofrecemos módulos de marcas como Kingston, Corsair, Crucial, ADATA y Team Group, con distintas latencias, disipadores y perfiles XMP/EXPO para equipos compatibles. Para uso profesional conviene priorizar estabilidad y garantía; para gaming, el perfil XMP permite aprovechar la frecuencia anunciada activándolo desde la BIOS.',
       },
       {
-        heading: 'Asesoramiento y compra en Lanús',
+        heading: 'Asesoramiento de memoria RAM en Lanús',
         body: 'Si no sabés qué memoria corresponde a tu modelo de PC o notebook, pasanos la marca y modelo del equipo y te indicamos la opción correcta. Los precios se actualizan según el dólar BCRA y el stock es real. Hacemos envíos a Lanús, Zona Sur y todo el país, con precios mayoristas para cuentas B2B.',
       },
     ],
@@ -194,7 +194,7 @@ export const CATEGORY_SEO_CONTENT: Record<string, CategorySeoContent> = {
         body: 'Verificá qué puertos tiene tu PC o notebook: HDMI, DisplayPort, USB-C o VGA en equipos antiguos. Si conectás dos pantallas, confirmá que la placa de video o el dock soporte la salida necesaria. Los cables de calidad y un soporte adecuado completan una configuración cómoda y duradera.',
       },
       {
-        heading: 'Asesoramiento y compra en Lanús',
+        heading: 'Asesoramiento de monitores en Lanús',
         body: 'Contanos en qué ambiente vas a usar el monitor y qué equipo tenés para recomendarte tamaño, resolución y frecuencia. Los precios se actualizan según el dólar BCRA y el stock real se refleja en cada publicación. Entregamos en Lanús, Zona Sur y todo el país, con opciones mayoristas para empresas.',
       },
     ],
@@ -320,7 +320,7 @@ export const CATEGORY_SEO_CONTENT: Record<string, CategorySeoContent> = {
         body: 'Una funda con tapa plegable protege la pantalla y sirve de pie para ver videos. Los protectores de vidrio templado reducen el riesgo de rotura y los cargadores de calidad cuidan la batería. Si usás la tablet para dibujo o notas, consultá por lápices ópticos compatibles y soportes ergonómicos.',
       },
       {
-        heading: 'Conectividad y almacenamiento',
+        heading: 'Conectividad y almacenamiento en tablets',
         body: 'Revisá el tipo de conexión (USB-C o Lightning), la disponibilidad de WiFi o LTE y la capacidad de almacenamiento. Si guardás muchos archivos, un pendrive USB-C o un disco externo amplía el espacio. Para trabajo con archivos compartidos, verificá que la tablet soporte tu sistema de nube y correo.',
       },
       {
@@ -424,7 +424,7 @@ export const CATEGORY_SEO_CONTENT: Record<string, CategorySeoContent> = {
         body: 'Un micrófono integrado aceptable alcanza para reuniones, pero para contenido conviene sumar micrófono externo. Ubicá la cámara a la altura de los ojos con un trípode o brazo y sumá luz frontal suave para evitar sombras. Estos detalles simples mejoran más la imagen que cambiar de cámara.',
       },
       {
-        heading: 'Conectividad y almacenamiento',
+        heading: 'Conectividad y tarjetas para cámaras',
         body: 'Las webcams suelen conectarse por USB y las cámaras digitales graban en tarjetas SD o microSD. Verificá compatibilidad con tu sistema operativo y con el software que uses. Si vas a grabar mucho, comprá una tarjeta de clase y capacidad adecuadas y tené una segunda batería o cable de alimentación.',
       },
       {
@@ -558,7 +558,7 @@ export const CATEGORY_SEO_CONTENT: Record<string, CategorySeoContent> = {
         body: 'Contá cuántos puertos HDMI necesitás para consola, cable, barra de sonido o notebook. Verificá si tiene Bluetooth para auriculares, control por voz o compatibilidad con asistentes. Un soporte VESA adecuado y un estabilizador o protector de tensión prolongan la vida útil del televisor.',
       },
       {
-        heading: 'Precios actualizados y entrega en Lanús',
+        heading: 'Precios de televisores y entrega en Lanús',
         body: 'Los precios de televisores se actualizan según la cotización del dólar BCRA y el stock varía con los ingresos. Consultanos por modelos disponibles en el momento de tu compra. Entregamos en Lanús, Zona Sur y AMBA, y brindamos atención especial a empresas y revendedores.',
       },
     ],
