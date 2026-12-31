@@ -15,8 +15,9 @@ export interface Props {
 
 const { title = 'Lanús Computación - Tecnología B2B y B2C', description = 'Catálogo de tecnología con precios mayoristas y minoristas en Lanús', image, type = 'website', canonicalUrl, noindex = false } = Astro.props;
 
-// Default canonical: current URL on non-www domain
-const defaultCanonical = `https://lanuscomputacion.com${Astro.url.pathname}${Astro.url.search}`;
+// Default canonical: ruta limpia sin query params (cada página que necesite
+// paginación/orden pasa su canonicalUrl explícito).
+const defaultCanonical = `https://lanuscomputacion.com${Astro.url.pathname}`;
 const finalCanonical = canonicalUrl || defaultCanonical;
 ---
 
@@ -47,17 +48,13 @@ const finalCanonical = canonicalUrl || defaultCanonical;
     <!-- Per-page head injection (extra meta, etc.) -->
     <slot name="head" />
 
-    <!-- Schema.org WebSite -->
+    <!-- Schema.org WebSite (sin SearchAction: Google crawleaba la plantilla
+         literal /busqueda/{search_term_string} y la reportaba como soft 404) -->
     <script type="application/ld+json" set:html={JSON.stringify({
       "@context": "https://schema.org",
       "@type": "WebSite",
       "name": "Lanús Computación",
-      "url": "https://lanuscomputacion.com",
-      "potentialAction": {
-        "@type": "SearchAction",
-        "target": "https://lanuscomputacion.com/busqueda/{search_term_string}",
-        "query": "required name=search_term_string"
-      }
+      "url": "https://lanuscomputacion.com"
     })} />
   </head>
   <body class="min-h-screen flex flex-col">

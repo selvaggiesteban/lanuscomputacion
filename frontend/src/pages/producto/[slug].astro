@@ -9,6 +9,7 @@ import { getProductBySlug, getProducts, getCachedActivePromotions, computePromoD
 import { getB2bPrice } from '../../lib/b2b';
 import { isValidEan } from '../../lib/ean';
 import { resolveProductCategories } from '../../lib/categories';
+import { notFoundResponse } from '../../lib/http';
 
 const SKU_RE = /^[A-Za-z0-9\-_]{1,70}$/;
 
@@ -18,7 +19,7 @@ const db = Astro.locals.runtime.env.DB;
 const product = await getProductBySlug(db, slug!);
 
 if (!product) {
-  return Astro.redirect('/404');
+  return notFoundResponse('El producto que buscas no existe o ya no está disponible.');
 }
 
 const promotions = await getCachedActivePromotions(db);
@@ -65,7 +66,7 @@ const breadcrumbItems = [
 ];
 ---
 
-<BaseLayout title={`${product.title} | Lanús Computación`} image={ogImage} canonicalUrl={canonicalUrl}>
+<BaseLayout title={`${product.title} | Lanús Computación`} image={ogImage} canonicalUrl={canonicalUrl} noindex={product.status === 'archived' || !product.price || product.price <= 0}>
   <!-- Schema.org Product -->
   <script type="application/ld+json" set:html={JSON.stringify({
     "@context": "https://schema.org",
@@ -78,7 +79,7 @@ const breadcrumbItems = [
     // mejor omitir que enviar basura.
     gtin13: isValidEan(product.ean) ? String(product.ean).trim() : undefined,
     brand: product.brand ? { "@type": "Brand", name: product.brand } : undefined,
-    offers: product.price && product.price > 0 ? {
+    offers: !consult && product.price && product.price > 0 ? {
       "@type": "Offer",
       priceCurrency: "ARS",
       price: product.price,

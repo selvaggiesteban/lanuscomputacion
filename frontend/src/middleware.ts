@@ -1,12 +1,113 @@
 import { defineMiddleware } from 'astro:middleware';
 import { verifyToken, getJwtSecret } from './lib/auth';
+import {
+  LEGACY_CATEGORY_REDIRECTS,
+  LEGACY_SERVICE_REDIRECTS,
+  LEGACY_STATIC_REDIRECTS,
+} from './lib/legacy-redirects';
+import { LEGACY_PRODUCT_REDIRECTS } from './lib/legacy-product-redirects';
 
-// ── Redirect www → non-www (SEO: consolidate domain) ────────────────────────
-// Must run before cache logic to avoid caching both www and non-www versions
-function redirectWwwToNonWww(request: Request): Response | null {
-  const url = new URL(request.url);
+function safeDecode(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+// ── Redirects 301 SEO (dominio, barra final, slugs legacy, query malformada) ─
+// Corre antes de la caché y del render para que ninguna variante vieja se
+// cachee ni llegue a D1. Todo se resuelve en un solo salto cuando se combinan
+// www + barra final + slug legacy.
+async function canonicalRedirect(request: Request, env: any): Promise<Response | null> {
+  if (request.method !== 'GET' && request.method !== 'HEAD') return null;
+
+  const original = new URL(request.url);
+  const url = new URL(original);
+  let changed = false;
+
   if (url.hostname === 'www.lanuscomputacion.com') {
     url.hostname = 'lanuscomputacion.com';
+    changed = true;
+  }
+
+  // Barra final: todas las URLs canónicas del sitio van sin barra final.
+  if (url.pathname.length > 1 && url.pathname.endsWith('/')) {
+    url.pathname = url.pathname.replace(/\/+$/, '') || '/';
+    changed = true;
+  }
+
+  // Query malformada histórica: /categoria/imagen?brand=WD?page%3D3
+  // (el valor del parámetro contiene otro "?"). Se limpia y se resuelve el slug.
+  if (url.pathname.startsWith('/categoria/')) {
+    const malformed = Array.from(url.searchParams.values()).some((v) => v.includes('?'));
+    if (malformed) {
+      url.search = '';
+      changed = true;
+    }
+  }
+
+  const path = url.pathname;
+
+  if (LEGACY_STATIC_REDIRECTS[path]) {
+    url.pathname = LEGACY_STATIC_REDIRECTS[path];
+    url.search = '';
+    changed = true;
+  } else if (path.startsWith('/categoria/')) {
+    const rest = path.slice('/categoria/'.length);
+    if (rest && !rest.includes('/')) {
+      const target = LEGACY_CATEGORY_REDIRECTS[safeDecode(rest).toLowerCase()] || LEGACY_CATEGORY_REDIRECTS[rest];
+      if (target) {
+        url.pathname = `/categoria/${target}`;
+        url.search = '';
+        changed = true;
+      }
+    }
+  } else if (path.startsWith('/servicios/')) {
+    const rest = path.slice('/servicios/'.length);
+    if (rest && !rest.includes('/')) {
+      const target = LEGACY_SERVICE_REDIRECTS[safeDecode(rest).toLowerCase()] || LEGACY_SERVICE_REDIRECTS[rest];
+      if (target) {
+        url.pathname = `/servicios/${target}`;
+        changed = true;
+      }
+    }
+  } else if (path.startsWith('/productos/')) {
+    const oldSlug = safeDecode(path.slice('/productos/'.length));
+    if (oldSlug && !oldSlug.includes('/')) {
+      let target = LEGACY_PRODUCT_REDIRECTS[oldSlug];
+      if (!target) {
+        // /productos/<slug> era la ruta vieja. Para slugs que ya existen con el
+        // mismo nombre se valida contra D1 (solo se consulta por rutas legacy
+        // 404, no por el catálogo normal).
+        try {
+          const row = await env?.DB?.prepare('SELECT slug FROM products WHERE slug = ? LIMIT 1')
+            .bind(oldSlug)
+            .first<{ slug: string }>();
+          if (row?.slug) target = row.slug;
+        } catch {
+          // sin DB → sigue el flujo normal (404)
+        }
+      }
+      if (target) {
+        url.pathname = `/producto/${target}`;
+        url.search = '';
+        changed = true;
+      }
+    }
+  } else if (path.startsWith('/producto/')) {
+    const oldSlug = safeDecode(path.slice('/producto/'.length));
+    if (oldSlug && !oldSlug.includes('/')) {
+      const target = LEGACY_PRODUCT_REDIRECTS[oldSlug];
+      if (target) {
+        url.pathname = `/producto/${target}`;
+        url.search = '';
+        changed = true;
+      }
+    }
+  }
+
+  if (changed && url.href !== original.href) {
     return Response.redirect(url.toString(), 301);
   }
   return null;
@@ -40,7 +141,7 @@ const CACHE_RULES: { test: RegExp; sMaxAge: number }[] = [
 const STALE_TTL = 604800; // 7 days
 
 // Bump this to invalidate every edge cache entry at once (deploy-time cache bust).
-const CACHE_VERSION = 'v5-20261231';
+const CACHE_VERSION = 'v6-20261231';
 
 function matchCacheRule(pathname: string) {
   // Match against path only (without query string) so /categoria/todas?page=2
@@ -52,51 +153,27 @@ function matchCacheRule(pathname: string) {
   return null;
 }
 
-// Create a cache key that preserves pagination (page) and sorting (sort) params
-// but ignores other filter params (brand, min_price, max_price) for catalog routes
-// so /categoria/todas?page=2&sort=price_asc uses its own cache entry
-// but /categoria/todas?page=2&brand=ASUS uses the same as /categoria/todas?page=2
-function cacheKeyFor(url: URL): Request {
-  const pathOnly = url.pathname;
-  const isCatalogRoute = 
-    pathOnly.startsWith('/categoria/') ||
-    pathOnly.startsWith('/producto/') ||
-    pathOnly.startsWith('/busqueda/');
-  
+// Cache key: conserva TODOS los par?metros (ordenados) para que una p?gina
+// filtrada por brand/min_price/max_price/sort/page nunca reciba la versi?n sin
+// filtrar cacheada. Antes se conservaban solo page/sort y los filtros serv?an
+// HTML incorrecto desde el edge.
+function cacheKeyUrl(url: URL): URL {
   const normalizedUrl = new URL(url);
-  if (isCatalogRoute) {
-    // Preserve only page and sort params; strip others (brand, min_price, max_price, etc.)
-    const params = new URLSearchParams(normalizedUrl.search);
-    const preservedParams = new URLSearchParams();
-    const page = params.get('page');
-    const sort = params.get('sort');
-    if (page) preservedParams.set('page', page);
-    if (sort) preservedParams.set('sort', sort);
-    normalizedUrl.search = preservedParams.toString();
+  normalizedUrl.search = '';
+  const entries = Array.from(url.searchParams.entries()).sort(([a], [b]) => a.localeCompare(b));
+  for (const [key, value] of entries) {
+    if (key !== 'cv') normalizedUrl.searchParams.append(key, value);
   }
   normalizedUrl.searchParams.set('cv', CACHE_VERSION);
-  return new Request(normalizedUrl);
+  return normalizedUrl;
+}
+
+function cacheKeyFor(url: URL): Request {
+  return new Request(cacheKeyUrl(url));
 }
 
 function staleKeyFor(url: URL): Request {
-  // Stale key preserves page and sort params for catalog routes (same as cacheKeyFor)
-  const pathOnly = url.pathname;
-  const isCatalogRoute = 
-    pathOnly.startsWith('/categoria/') ||
-    pathOnly.startsWith('/producto/') ||
-    pathOnly.startsWith('/busqueda/');
-  
-  const normalizedUrl = new URL(url);
-  if (isCatalogRoute) {
-    const params = new URLSearchParams(normalizedUrl.search);
-    const preservedParams = new URLSearchParams();
-    const page = params.get('page');
-    const sort = params.get('sort');
-    if (page) preservedParams.set('page', page);
-    if (sort) preservedParams.set('sort', sort);
-    normalizedUrl.search = preservedParams.toString();
-  }
-  normalizedUrl.searchParams.set('cv', CACHE_VERSION);
+  const normalizedUrl = cacheKeyUrl(url);
   return new Request(new URL(`/__stale${normalizedUrl.pathname}${normalizedUrl.search}`, normalizedUrl));
 }
 
@@ -157,9 +234,11 @@ function unavailableResponse(pathname: string, retryAfter = '300'): Response {
 
 // Protect admin routes + serve public pages from the edge cache
 export const onRequest = defineMiddleware(async (context, next) => {
-  // 0) Redirect www → non-www immediately (before cache/admin logic)
-  const wwwRedirect = redirectWwwToNonWww(context.request);
-  if (wwwRedirect) return wwwRedirect;
+  // 0) Redirects 301 (www → non-www, barra final, slugs legacy, query malformada)
+  //    antes de la caché y del bloqueo admin.
+  const env = context.locals.runtime?.env;
+  const seoRedirect = await canonicalRedirect(context.request, env);
+  if (seoRedirect) return seoRedirect;
 
   const { pathname } = new URL(context.request.url);
 

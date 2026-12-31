@@ -23,7 +23,7 @@ export const GET: APIRoute = () => {
     "",
     "Allow: /",
     "",
-    "Sitemap: https://lanuscomputacion.com/sitemap-index.xml",
+    "Sitemap: https://lanuscomputacion.com/sitemap.xml",
     "",
   ].join("\n");
 

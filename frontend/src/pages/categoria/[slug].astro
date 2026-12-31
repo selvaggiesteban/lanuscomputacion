@@ -4,22 +4,35 @@ import Breadcrumb from '../../components/ui/Breadcrumb.astro';
 import ProductGrid from '../../components/catalog/ProductGrid.astro';
 import Pagination from '../../components/catalog/Pagination.astro';
 import SortSelector from '../../components/catalog/SortSelector.tsx';
-import { getProducts, getProductCount, getCategoryBySlug, getCategoryById, getBrandsByCategory, getAllCategoriesWithChildren, cachedFacet } from '../../lib/d1';
+import { getProducts, getProductCount, getBrandsByCategory, getCachedCategoriesTree, cachedFacet } from '../../lib/d1';
 import { getSubcategoryFilterValues } from '../../lib/categories';
+import { getCategorySeoContent } from '../../lib/category-seo-content';
+import { notFoundResponse } from '../../lib/http';
 
 const { slug } = Astro.params;
 const DB = Astro.locals.runtime.env.DB;
 
-// Cualquier categoría activa de la tabla categories es válida (el menú, el
-// sitemap y los breadcrumbs linkean a todas). Solo las inexistentes o
-// inactivas devuelven 404.
+// El árbol cacheado ya excluye categorías vacías (sin productos), así que una
+// categoría inexistente, inactiva o vacía responde 404 real (nunca soft 404).
 const isAllCategories = slug === 'todas';
-const category = !isAllCategories ? await getCategoryBySlug(DB, slug) : null;
+const categoriesTree = await getCachedCategoriesTree(DB);
+const allCategories = categoriesTree.map((c) => ({ ...c, children: c.subcategories }));
+const flatCategories = categoriesTree.flatMap((c) => [c, ...c.subcategories]);
+const category = !isAllCategories ? (flatCategories.find((c) => c.slug === slug) ?? null) : null;
 if (!isAllCategories && !category) {
-  return new Response(null, { status: 404 });
+  return notFoundResponse('La categoría que buscas no existe o no tiene productos disponibles.');
 }
 
-const page = Number(Astro.url.searchParams.get('page') || 1);
+// Normaliza paginación: valores inválidos o page=1 se redirigen 301 a la URL
+// limpia (sin duplicar contenido); páginas fuera de rango se resuelven 404.
+const rawPage = Astro.url.searchParams.get('page');
+if (rawPage !== null && (!/^\d+$/.test(rawPage) || Number(rawPage) < 1 || Number(rawPage) === 1)) {
+  const clean = new URL(Astro.url);
+  clean.searchParams.delete('page');
+  return Astro.redirect(`${clean.pathname}${clean.search}`, 301);
+}
+
+const page = rawPage ? Number(rawPage) : 1;
 const minPrice = Number(Astro.url.searchParams.get('min_price') || 0);
 const maxPrice = Number(Astro.url.searchParams.get('max_price') || 0);
 const brand = Astro.url.searchParams.get('brand') || '';
@@ -27,7 +40,9 @@ const sort = Astro.url.searchParams.get('sort') || '';
 const limit = 20;
 const offset = (page - 1) * limit;
 
-const parentCategory = category?.parent_id ? await getCategoryById(DB, category.parent_id) : null;
+const parentCategory = category?.parent_id
+  ? (flatCategories.find((c) => c.id === category.parent_id) ?? null)
+  : null;
 
 // Nivel 0: filtra por category_id. Nivel 1: filtra por la categoría padre y
 // por todos los valores de subcategory_name que corresponden a la subcategoría
@@ -55,7 +70,7 @@ const products = await getProducts(DB, {
 // filas leídas) y ejecutarlas 4 veces por render agotaba la cuota free tier
 // de D1 (5M filas leídas/día) en pocas horas.
 const facetCacheKey = `/categoria/${slug}?cat=${categoryFilter ?? ''}&sub=${subcategoryFilter ? subcategoryFilter.join('|') : ''}&brand=${brand ?? ''}`;
-const { total, brands, allCategories, priceRange } = await cachedFacet(facetCacheKey, 900, async () => {
+const { total, brands, priceRange } = await cachedFacet(facetCacheKey, 900, async () => {
   let range: { min_price: number; max_price: number } | null = null;
   try {
     const priceSql = categoryFilter
@@ -73,21 +88,28 @@ const { total, brands, allCategories, priceRange } = await cachedFacet(facetCach
   return {
     total: await getProductCount(DB, categoryFilter, subcategoryFilter, brand || undefined, true),
     brands: await getBrandsByCategory(DB, categoryFilter, subcategoryFilter, true),
-    allCategories: await getAllCategoriesWithChildren(DB),
     priceRange: range,
   };
 });
 
-const totalPages = Math.ceil(total / limit);
+if (total === 0) {
+  return notFoundResponse('Esta categoría no tiene productos disponibles por el momento.');
+}
+
+const totalPages = Math.max(1, Math.ceil(total / limit));
+if (page > totalPages) {
+  return notFoundResponse('La página que buscas no existe o el listado es más corto de lo esperado.');
+}
+
 const categoryName = slug === 'todas' ? 'Todas las categorías' : (category?.name || slug);
+const seoContent = getCategorySeoContent(slug);
 
 // Build base URL for filters — always use current page slug
 const filterBaseUrl = `/categoria/${slug}`;
 
-// Canonical URL: category base with sort (if present) + pagination
-// NOTA: brand, min/max price NO van en canonical (se redirigen a página base)
+// Canonical URL: base de categoría + page (solo si es > 1). brand, min/max y
+// sort quedan fuera del canonical para consolidar duplicados en la URL base.
 const canonicalParams = new URLSearchParams();
-if (sort) canonicalParams.set('sort', sort);
 if (page > 1) canonicalParams.set('page', String(page));
 const canonicalUrl = `https://lanuscomputacion.com/categoria/${slug}${canonicalParams.toString() ? `?${canonicalParams.toString()}` : ''}`;
 
@@ -96,7 +118,7 @@ const isCategoryActive = (catSlug: string) => slug === catSlug;
 const isSubcategoryActive = (subSlug: string) => slug === subSlug;
 ---
 
-<BaseLayout title={`${categoryName} | Lanús Computación`} canonicalUrl={canonicalUrl}>
+<BaseLayout title={`${categoryName} | Lanús Computación`} description={seoContent?.metaDescription} canonicalUrl={canonicalUrl}>
   <div class="ml-container">
     <Breadcrumb items={[
       { label: 'Inicio', href: '/' },
@@ -217,6 +239,17 @@ const isSubcategoryActive = (subSlug: string) => slug === subSlug;
       })) || []} columns={4} />
 
       <Pagination current={page} total={totalPages} baseUrl={`${filterBaseUrl}${brand ? `?brand=${encodeURIComponent(brand)}` : ''}${minPrice ? `${brand ? '&' : '?'}min_price=${minPrice}` : ''}${maxPrice ? `${brand || minPrice ? '&' : '?'}max_price=${maxPrice}` : ''}${sort ? `${brand || minPrice || maxPrice ? '&' : '?'}sort=${encodeURIComponent(sort)}` : ''}`} />
+
+      {seoContent && (
+        <section class="mt-10 border-t pt-8 space-y-6" aria-label={`Información sobre ${categoryName}`}>
+          {seoContent.sections.map((section) => (
+            <div>
+              <h2 class="text-base md:text-lg font-semibold text-ml-text mb-2">{section.heading}</h2>
+              <p class="text-sm text-ml-text-secondary leading-relaxed">{section.body}</p>
+            </div>
+          ))}
+        </section>
+      )}
     </div>
   </div>
 </BaseLayout>

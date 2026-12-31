@@ -1,3 +1,5 @@
+import { getSubcategoryFilterValues, normalizeCategoryText } from './categories';
+
 export type Product = {
   id: string;
   external_id: string;
@@ -81,7 +83,8 @@ export async function cachedFacet<T>(cacheKey: string, ttlSeconds: number, compu
 // El árbol de categorías cambia solo con sync horario de ML → cache 1 hora en edge.
 export async function getCachedCategoriesTree(db: D1Database): Promise<CategoryTree[]> {
   const cache = typeof caches !== 'undefined' ? caches.default : (globalThis as any).caches?.default;
-  const cacheKey = '/__categories/tree';
+  // v2: árbol filtrado (solo categorías/subcategorías con productos).
+  const cacheKey = '/__categories/tree/v2';
   const ttlSeconds = 3600; // 1 hora
 
   if (cache) {
@@ -250,10 +253,66 @@ export async function getAllCategoriesTree(db: D1Database): Promise<CategoryTree
     }
   }
 
-  return parents.map(p => ({
-    ...p,
-    subcategories: childrenMap.get(p.id) ?? [],
-  }));
+  // Conteo real por categoría/subcategoría (incluye legacy y archivados, igual
+  // que el listado). Se usa para ocultar del menú y del sitemap las categorías
+  // vacías (ej. monitores-accesorios, celulares-smartphones) y para que el
+  // breadcrumb no linkee a páginas que devuelven 404.
+  let countRows: { category_id: string; subcategory_name: string | null; n: number }[] = [];
+  try {
+    const res = await db.prepare(
+      `SELECT category_id, subcategory_name, COUNT(*) AS n
+         FROM products
+        WHERE status IN ('published', 'archived')
+        GROUP BY category_id, subcategory_name`,
+    ).all<{ category_id: string; subcategory_name: string | null; n: number }>();
+    countRows = res.results ?? [];
+  } catch (e) {
+    console.error('[categories] Error counting products:', e);
+    return parents.map(p => ({
+      ...p,
+      subcategories: childrenMap.get(p.id) ?? [],
+    }));
+  }
+
+  const parentCounts = new Map<string, number>();
+  for (const row of countRows) {
+    const key = String(row.category_id ?? '');
+    if (!key) continue;
+    parentCounts.set(key, (parentCounts.get(key) ?? 0) + Number(row.n || 0));
+  }
+
+  const subCounts = new Map<string, number>();
+  for (const parent of parents) {
+    const children = childrenMap.get(parent.id) ?? [];
+    if (children.length === 0) continue;
+
+    const valueToChild = new Map<string, string>();
+    for (const child of children) {
+      for (const value of getSubcategoryFilterValues(child)) {
+        const normalized = normalizeCategoryText(value);
+        if (normalized) valueToChild.set(normalized, child.id);
+      }
+    }
+
+    for (const row of countRows) {
+      if (String(row.category_id ?? '') !== parent.id) continue;
+      const normalized = normalizeCategoryText(row.subcategory_name);
+      const childId = valueToChild.get(normalized);
+      if (childId) {
+        subCounts.set(childId, (subCounts.get(childId) ?? 0) + Number(row.n || 0));
+      }
+    }
+  }
+
+  return parents
+    .map(p => {
+      const total = parentCounts.get(p.id) ?? 0;
+      const subcategories = (childrenMap.get(p.id) ?? [])
+        .map(c => ({ ...c, total_items: subCounts.get(c.id) ?? 0 }))
+        .filter(c => (c.total_items ?? 0) > 0);
+      return { ...p, total_items: total, subcategories };
+    })
+    .filter(p => (p.total_items ?? 0) > 0);
 }
 
 export async function getAllCategoriesWithChildren(db: D1Database): Promise<(Category & { children: Category[] })[]> {
