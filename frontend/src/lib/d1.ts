@@ -115,11 +115,25 @@ export async function getCachedCategoriesTree(db: D1Database): Promise<CategoryT
   return value;
 };
 
+// Las subcategorías se filtran por uno o varios valores de subcategory_name
+// (ID nuevo, slug o alias legacy). Ver lib/categories.ts.
+function buildSubcategoryClause(subcategory?: string | string[]): { clause: string; binds: string[] } {
+  if (!subcategory) return { clause: '', binds: [] };
+  const values = (Array.isArray(subcategory) ? subcategory : [subcategory])
+    .map((v) => String(v ?? '').trim())
+    .filter((v) => v && v !== 'todas');
+  if (values.length === 0) return { clause: '', binds: [] };
+  return {
+    clause: ` AND subcategory_name IN (${values.map(() => '?').join(', ')})`,
+    binds: values,
+  };
+}
+
 export async function getProducts(db: D1Database, options?: {
   limit?: number;
   offset?: number;
   category?: string;
-  subcategory?: string;
+  subcategory?: string | string[];
   brand?: string;
   search?: string;
   store?: string;
@@ -135,9 +149,10 @@ export async function getProducts(db: D1Database, options?: {
     sql += " AND category_id = ?";
     binds.push(options.category);
   }
-  if (options?.subcategory && options.subcategory !== 'todas') {
-    sql += " AND subcategory_name = ?";
-    binds.push(options.subcategory);
+  const subcategoryFilter = buildSubcategoryClause(options?.subcategory);
+  if (subcategoryFilter.clause) {
+    sql += subcategoryFilter.clause;
+    binds.push(...subcategoryFilter.binds);
   }
   if (options?.brand) {
     sql += " AND brand = ?";
@@ -266,7 +281,16 @@ export async function getCategoryBySlug(db: D1Database, slug: string): Promise<C
   return result ?? null;
 }
 
-export async function getProductCount(db: D1Database, category?: string, subcategory?: string, brand?: string, includeArchived?: boolean): Promise<number> {
+export async function getCategoryById(db: D1Database, id: string): Promise<Category | null> {
+  const result = await db.prepare(
+    `SELECT c.id, c.name, c.slug, c.parent_id, c.level, c.picture
+     FROM categories c
+     WHERE c.id = ? AND c.is_active = 1`,
+  ).bind(id).first<Category>();
+  return result ?? null;
+}
+
+export async function getProductCount(db: D1Database, category?: string, subcategory?: string | string[], brand?: string, includeArchived?: boolean): Promise<number> {
   let sql = `SELECT COUNT(*) as count FROM products WHERE ${includeArchived ? "status IN ('published','archived')" : "status = 'published'"}`;
   const binds: any[] = [];
 
@@ -274,9 +298,10 @@ export async function getProductCount(db: D1Database, category?: string, subcate
     sql += " AND category_id = ?";
     binds.push(category);
   }
-  if (subcategory && subcategory !== 'todas') {
-    sql += " AND subcategory_name = ?";
-    binds.push(subcategory);
+  const subcategoryFilter = buildSubcategoryClause(subcategory);
+  if (subcategoryFilter.clause) {
+    sql += subcategoryFilter.clause;
+    binds.push(...subcategoryFilter.binds);
   }
   if (brand) {
     sql += " AND brand = ?";
@@ -287,7 +312,7 @@ export async function getProductCount(db: D1Database, category?: string, subcate
   return result?.count ?? 0;
 }
 
-export async function getBrandsByCategory(db: D1Database, categoryId?: string, subcategory?: string, includeArchived?: boolean): Promise<{ brand: string; count: number }[]> {
+export async function getBrandsByCategory(db: D1Database, categoryId?: string, subcategory?: string | string[], includeArchived?: boolean): Promise<{ brand: string; count: number }[]> {
   let sql = `SELECT brand, COUNT(*) as count FROM products WHERE ${includeArchived ? "status IN ('published','archived')" : "status = 'published'"} AND brand IS NOT NULL AND brand != ''`;
   const binds: any[] = [];
 
@@ -295,9 +320,10 @@ export async function getBrandsByCategory(db: D1Database, categoryId?: string, s
     sql += " AND category_id = ?";
     binds.push(categoryId);
   }
-  if (subcategory && subcategory !== 'todas') {
-    sql += " AND subcategory_name = ?";
-    binds.push(subcategory);
+  const subcategoryFilter = buildSubcategoryClause(subcategory);
+  if (subcategoryFilter.clause) {
+    sql += subcategoryFilter.clause;
+    binds.push(...subcategoryFilter.binds);
   }
 
   sql += " GROUP BY brand ORDER BY count DESC LIMIT 20";

@@ -5,9 +5,10 @@ import Price from '../../components/ui/Price.astro';
 import Badge from '../../components/ui/Badge.astro';
 import AddToCartButton from '../../components/cart/AddToCartButton.tsx';
 import ProductGrid from '../../components/catalog/ProductGrid.astro';
-import { getProductBySlug, getProducts, getCachedActivePromotions, computePromoDiscount, getCachedActiveB2bRules } from '../../lib/d1';
+import { getProductBySlug, getProducts, getCachedActivePromotions, computePromoDiscount, getCachedActiveB2bRules, getCachedCategoriesTree } from '../../lib/d1';
 import { getB2bPrice } from '../../lib/b2b';
 import { isValidEan } from '../../lib/ean';
+import { resolveProductCategories } from '../../lib/categories';
 
 const SKU_RE = /^[A-Za-z0-9\-_]{1,70}$/;
 
@@ -50,6 +51,18 @@ const ogImage = product.thumbnail
 
 // Canonical URL: clean product URL without query params
 const canonicalUrl = `https://lanuscomputacion.com/producto/${product.slug}`;
+
+// Breadcrumb con categorías reales (ids/slugs válidos), resolviendo también
+// los valores legacy de subcategory_name. Si algo no se resuelve, se omite.
+const categoriesTree = await getCachedCategoriesTree(db);
+const flatCategories = categoriesTree.flatMap((c) => [c, ...c.subcategories]);
+const { parent: breadcrumbParent, child: breadcrumbChild } = resolveProductCategories(flatCategories, product);
+const breadcrumbItems = [
+  { label: 'Inicio', href: '/' },
+  ...(breadcrumbParent ? [{ label: breadcrumbParent.name, href: `/categoria/${breadcrumbParent.slug}` }] : []),
+  ...(breadcrumbChild ? [{ label: breadcrumbChild.name, href: `/categoria/${breadcrumbChild.slug}` }] : []),
+  { label: product.title },
+];
 ---
 
 <BaseLayout title={`${product.title} | Lanús Computación`} image={ogImage} canonicalUrl={canonicalUrl}>
@@ -106,11 +119,7 @@ const canonicalUrl = `https://lanuscomputacion.com/producto/${product.slug}`;
   })} />
 
   <div class="ml-container">
-    <Breadcrumb items={[
-      { label: 'Inicio', href: '/' },
-      { label: product.category_name || 'Categoria', href: `/categoria/${product.category_name?.toLowerCase().replace(/[^a-z0-9]+/g, "-")}` },
-      { label: product.title },
-    ]} />
+    <Breadcrumb items={breadcrumbItems} />
   </div>
 
   <div class="ml-container py-4">

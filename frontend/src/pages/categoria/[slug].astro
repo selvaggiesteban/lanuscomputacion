@@ -4,25 +4,18 @@ import Breadcrumb from '../../components/ui/Breadcrumb.astro';
 import ProductGrid from '../../components/catalog/ProductGrid.astro';
 import Pagination from '../../components/catalog/Pagination.astro';
 import SortSelector from '../../components/catalog/SortSelector.tsx';
-import { getProducts, getProductCount, getCategoryBySlug, getBrandsByCategory, getAllCategoriesWithChildren, cachedFacet } from '../../lib/d1';
+import { getProducts, getProductCount, getCategoryBySlug, getCategoryById, getBrandsByCategory, getAllCategoriesWithChildren, cachedFacet } from '../../lib/d1';
+import { getSubcategoryFilterValues } from '../../lib/categories';
 
 const { slug } = Astro.params;
 const DB = Astro.locals.runtime.env.DB;
 
-// Valid category slugs (from sitemap/menu) - ghost categories return 404
-const VALID_CATEGORY_SLUGS = new Set([
-  'todas',
-  // Main categories
-  'celulares-telefonos', 'accesorios-celulares', 'repuestos-celulares',
-  'camaras-digitales', 'camaras-accesorios', 'filmadoras-camaras-accion',
-  'consolas-videojuegos', 'videojuegos', 'accesorios-consolas',
-  'computacion', 'componentes-pc', 'impresion', 'tablets', 'pc-escritorio',
-  'conectividad-redes', 'monitores-accesorios', 'electronica-audio-video',
-  'audio', 'accesorios-audio-video', 'componentes-electronicos',
-  'drones-accesorios', 'televisores', 'audio-vehiculos',
-]);
-
-if (!VALID_CATEGORY_SLUGS.has(slug)) {
+// Cualquier categoría activa de la tabla categories es válida (el menú, el
+// sitemap y los breadcrumbs linkean a todas). Solo las inexistentes o
+// inactivas devuelven 404.
+const isAllCategories = slug === 'todas';
+const category = !isAllCategories ? await getCategoryBySlug(DB, slug) : null;
+if (!isAllCategories && !category) {
   return new Response(null, { status: 404 });
 }
 
@@ -34,10 +27,17 @@ const sort = Astro.url.searchParams.get('sort') || '';
 const limit = 20;
 const offset = (page - 1) * limit;
 
-const category = slug !== 'todas' ? await getCategoryBySlug(DB, slug) : null;
+const parentCategory = category?.parent_id ? await getCategoryById(DB, category.parent_id) : null;
 
-const categoryFilter = category?.level === 0 ? category.id : undefined;
-const subcategoryFilter = category?.level === 1 ? category.name : undefined;
+// Nivel 0: filtra por category_id. Nivel 1: filtra por la categoría padre y
+// por todos los valores de subcategory_name que corresponden a la subcategoría
+// (ID nuevo, slug y alias legacy).
+const categoryFilter = category?.level === 0
+  ? category.id
+  : category?.level === 1
+    ? category.parent_id ?? undefined
+    : undefined;
+const subcategoryFilter = category?.level === 1 ? getSubcategoryFilterValues(category) : undefined;
 
 const products = await getProducts(DB, {
   category: categoryFilter,
@@ -54,7 +54,7 @@ const products = await getProducts(DB, {
 // cachean en el edge 15 min. Cada una escanea products completa (≈ 2.000
 // filas leídas) y ejecutarlas 4 veces por render agotaba la cuota free tier
 // de D1 (5M filas leídas/día) en pocas horas.
-const facetCacheKey = `/categoria/${slug}?cat=${categoryFilter ?? ''}&sub=${subcategoryFilter ?? ''}&brand=${brand ?? ''}`;
+const facetCacheKey = `/categoria/${slug}?cat=${categoryFilter ?? ''}&sub=${subcategoryFilter ? subcategoryFilter.join('|') : ''}&brand=${brand ?? ''}`;
 const { total, brands, allCategories, priceRange } = await cachedFacet(facetCacheKey, 900, async () => {
   let range: { min_price: number; max_price: number } | null = null;
   try {
@@ -100,7 +100,7 @@ const isSubcategoryActive = (subSlug: string) => slug === subSlug;
   <div class="ml-container">
     <Breadcrumb items={[
       { label: 'Inicio', href: '/' },
-      ...(category?.parent_id ? [{ label: 'Categorías', href: '/categoria/todas' }] : []),
+      ...(parentCategory ? [{ label: parentCategory.name, href: `/categoria/${parentCategory.slug}` }] : []),
       { label: categoryName },
     ]} />
   </div>
