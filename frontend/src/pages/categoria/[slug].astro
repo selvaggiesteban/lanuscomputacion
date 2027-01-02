@@ -54,6 +54,56 @@ const categoryFilter = category?.level === 0
     : undefined;
 const subcategoryFilter = category?.level === 1 ? getSubcategoryFilterValues(category) : undefined;
 
+// Facetas base del sidebar (conteo total, marcas y rango de precios): se
+// cachean 1 hora en edge con respaldo stale. La clave NO incluye brand porque
+// las marcas y el rango de precios no dependen del filtro de marca; el conteo
+// con marca se resuelve con un COUNT indexado (1-16 filas leídas, ver
+// migraciones 029/030).
+const facetCacheKey = `/categoria/${slug}?v=3&cat=${categoryFilter ?? ''}&sub=${subcategoryFilter ? subcategoryFilter.join('|') : ''}`;
+const { total: baseTotal, brands, priceRange } = await cachedFacet(facetCacheKey, 21600, async () => {
+  // Subconsultas separadas: SQLite resuelve MIN y MAX con LIMIT 1 sobre el
+  // índice (category_id, price) leyendo 2 filas en vez de escanear toda la
+  // categoría (920 filas en Computación). Sin try/catch: si D1 falla, sube a
+  // cachedFacet que devuelve la última copia buena.
+  const rangeSql = categoryFilter
+    ? `SELECT
+         (SELECT price FROM products WHERE status = 'published' AND category_id = ? AND price > 0 ORDER BY price ASC LIMIT 1) AS min_price,
+         (SELECT price FROM products WHERE status = 'published' AND category_id = ? AND price > 0 ORDER BY price DESC LIMIT 1) AS max_price`
+    : `SELECT
+         (SELECT price FROM products WHERE status = 'published' AND price > 0 ORDER BY price ASC LIMIT 1) AS min_price,
+         (SELECT price FROM products WHERE status = 'published' AND price > 0 ORDER BY price DESC LIMIT 1) AS max_price`;
+  const range = categoryFilter
+    ? await DB.prepare(rangeSql).bind(categoryFilter, categoryFilter).first<{ min_price: number | null; max_price: number | null }>()
+    : await DB.prepare(rangeSql).first<{ min_price: number | null; max_price: number | null }>();
+
+  return {
+    total: await getProductCount(DB, categoryFilter, subcategoryFilter, undefined, true),
+    brands: await getBrandsByCategory(DB, categoryFilter, subcategoryFilter, true),
+    priceRange: range,
+  };
+});
+
+// Conteo filtrado por marca: se cachea 6h con stale fallback (COUNT indexado,
+// hasta ~200 filas leídas en marcas grandes como ASUS; con cache queda en 0).
+const total = brand
+  ? await cachedFacet(
+      `/categoria/${slug}?v=3&cat=${categoryFilter ?? ''}&sub=${subcategoryFilter ? subcategoryFilter.join('|') : ''}&brand-count=${brand}`,
+      21600,
+      () => getProductCount(DB, categoryFilter, subcategoryFilter, brand, true),
+    )
+  : baseTotal;
+
+if (total === 0) {
+  return notFoundResponse('Esta categoría no tiene productos disponibles por el momento.');
+}
+
+const totalPages = Math.max(1, Math.ceil(total / limit));
+if (page > totalPages) {
+  return notFoundResponse('La página que buscas no existe o el listado es más corto de lo esperado.');
+}
+
+// La consulta de productos va después de validar total/página: una página
+// fuera de rango responde 404 sin escanear la categoría con un OFFSET enorme.
 const products = await getProducts(DB, {
   category: categoryFilter,
   subcategory: subcategoryFilter,
@@ -65,41 +115,6 @@ const products = await getProducts(DB, {
   maxPrice: maxPrice || undefined,
   includeArchived: true,
 });
-// Facetas del sidebar (conteo, marcas, categorías y rango de precios): se
-// cachean en el edge 15 min. Cada una escanea products completa (≈ 2.000
-// filas leídas) y ejecutarlas 4 veces por render agotaba la cuota free tier
-// de D1 (5M filas leídas/día) en pocas horas.
-const facetCacheKey = `/categoria/${slug}?v=2&cat=${categoryFilter ?? ''}&sub=${subcategoryFilter ? subcategoryFilter.join('|') : ''}&brand=${brand ?? ''}`;
-const { total, brands, priceRange } = await cachedFacet(facetCacheKey, 900, async () => {
-  let range: { min_price: number; max_price: number } | null = null;
-  try {
-    const priceSql = categoryFilter
-      ? `SELECT MIN(price) as min_price, MAX(price) as max_price
-         FROM products WHERE status = 'published' AND category_id = ?`
-      : `SELECT MIN(price) as min_price, MAX(price) as max_price
-         FROM products WHERE status = 'published'`;
-    range = categoryFilter
-      ? await DB.prepare(priceSql).bind(categoryFilter).first<{ min_price: number; max_price: number }>()
-      : await DB.prepare(priceSql).first<{ min_price: number; max_price: number }>();
-  } catch (e) {
-    console.error("D1 Error in [slug].astro:", e);
-  }
-
-  return {
-    total: await getProductCount(DB, categoryFilter, subcategoryFilter, brand || undefined, true),
-    brands: await getBrandsByCategory(DB, categoryFilter, subcategoryFilter, true),
-    priceRange: range,
-  };
-});
-
-if (total === 0) {
-  return notFoundResponse('Esta categoría no tiene productos disponibles por el momento.');
-}
-
-const totalPages = Math.max(1, Math.ceil(total / limit));
-if (page > totalPages) {
-  return notFoundResponse('La página que buscas no existe o el listado es más corto de lo esperado.');
-}
 
 const categoryName = slug === 'todas' ? 'Todas las categorías' : (category?.name || slug);
 const seoContent = getCategorySeoContent(slug);

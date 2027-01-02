@@ -13,30 +13,22 @@ const page = Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1;
 const limit = 20;
 const offset = (page - 1) * limit;
 
-// Single pass: rows + total via window count (halves D1 rows read per search)
+// Single pass: rows + total via window count (halves D1 rows read per search).
+// Sin try/catch: si D1 falla, el middleware sirve la copia stale de la búsqueda
+// en vez de un 404 falso ("no encontramos productos").
 const term = `%${q}%`;
-let products: {
+const { results } = await DB.prepare(`
+  SELECT id, title, price, thumbnail, slug, dollar_rate, category_name, iva_pct, internal_tax_pct, available_qty, status, COUNT(*) OVER() AS total_count
+  FROM products
+  WHERE (title LIKE ? OR brand LIKE ? OR ean LIKE ?)
+  ORDER BY available_qty DESC, created_at DESC
+  LIMIT ? OFFSET ?
+`).bind(term, term, term, limit, offset).all<{
   id: string; title: string; price: number; thumbnail: string;
   slug: string; dollar_rate: number; category_name: string; total_count: number;
   iva_pct: number; internal_tax_pct: number; available_qty: number; status: string;
-}[] = [];
-try {
-  const { results } = await DB.prepare(`
-    SELECT id, title, price, thumbnail, slug, dollar_rate, category_name, iva_pct, internal_tax_pct, available_qty, status, COUNT(*) OVER() AS total_count
-    FROM products
-    WHERE status IN ('published','archived') AND (title LIKE ? OR brand LIKE ? OR ean LIKE ?)
-    ORDER BY available_qty DESC, created_at DESC
-    LIMIT ? OFFSET ?
-  `).bind(term, term, term, limit, offset).all<{
-    id: string; title: string; price: number; thumbnail: string;
-    slug: string; dollar_rate: number; category_name: string; total_count: number;
-    iva_pct: number; internal_tax_pct: number; available_qty: number; status: string;
-  }>();
-  products = results || [];
-} catch (e) {
-  console.error("D1 Error in [q].astro:", e);
-  products = [];
-}
+}>();
+const products = results || [];
 
 const total = products.length > 0 ? (products[0].total_count as number) : 0;
 

@@ -45,6 +45,13 @@ async function canonicalRedirect(request: Request, env: any): Promise<Response |
       url.search = '';
       changed = true;
     }
+    // Paginación inválida o page=1 → 301 a la URL limpia (antes se resolvía
+    // dentro de la página; acá evitamos incluso entrar al render/caché).
+    const rawPage = url.searchParams.get('page');
+    if (rawPage !== null && (!/^\d+$/.test(rawPage) || Number(rawPage) < 1 || Number(rawPage) === 1)) {
+      url.searchParams.delete('page');
+      changed = true;
+    }
   }
 
   const path = url.pathname;
@@ -129,6 +136,8 @@ const CACHE_RULES: { test: RegExp; sMaxAge: number }[] = [
   { test: /^\/producto\/[^/]+$/, sMaxAge: 3600 },
   { test: /^\/busqueda\/[^/]+$/, sMaxAge: 600 },
   { test: /^\/api\/search$/, sMaxAge: 300 }, // autocomplete/search API - 5 min
+  { test: /^\/api\/config$/, sMaxAge: 300 }, // config pública (shipping_cost)
+  { test: /^\/sitemap\.xml$/, sMaxAge: 3600 },
   { test: /^\/servicios(\/[^/]+)?$/, sMaxAge: 3600 },
   {
     test: /^\/(como-comprar|contacto|preguntas-frecuentes|politicas-de-privacidad|politicas-de-cookies|politicas-de-envios-y-devoluciones|politica-de-devoluciones|b2b)$/,
@@ -141,10 +150,11 @@ const CACHE_RULES: { test: RegExp; sMaxAge: number }[] = [
 const STALE_TTL = 604800; // 7 days
 
 // Bump this to invalidate every edge cache entry at once (deploy-time cache bust).
-const CACHE_VERSION = 'v8-20270102';
+const CACHE_VERSION = 'v9-20270102';
 // Copias stale de versiones anteriores: si D1 no responde (p. ej. límite diario
 // free tier agotado) se sirve la última copia buena conocida en vez de un 503.
 const FALLBACK_CACHE_VERSIONS = [
+  'v8-20270102',
   'v7-20261231',
   'v6-20261231',
   'v5-20261231',
@@ -163,19 +173,76 @@ function matchCacheRule(pathname: string) {
   return null;
 }
 
-// Cache key: conserva TODOS los par?metros (ordenados) para que una p?gina
-// filtrada por brand/min_price/max_price/sort/page nunca reciba la versi?n sin
-// filtrar cacheada. Antes se conservaban solo page/sort y los filtros serv?an
-// HTML incorrecto desde el edge.
-function cacheKeyUrl(url: URL, version = CACHE_VERSION): URL {
+// Cache key: conserva solo los parámetros que realmente cambian el HTML,
+// normalizados (page/min/max numéricos, sort válido, brand). Los parámetros
+// de tracking o aleatorios (utm_*, fbclid, ?x=1) NO crean una entrada nueva:
+// antes cada variante de query forzaba un render frío contra D1.
+// Reglas por ruta:
+//  - /categoria/[slug]: brand, min_price, max_price, sort, page
+//  - /busqueda/[q]: page
+//  - /api/search: q, category, brand, page, limit
+//  - producto, home, ofertas, servicios, sitemap, estáticas: sin query
+const CATEGORY_FILTER_PARAMS = new Set(['brand', 'min_price', 'max_price', 'page', 'sort']);
+const VALID_SORT_VALUES = new Set(['price_asc', 'price_desc', 'newest']);
+const SEARCH_API_PARAMS = new Set(['q', 'category', 'brand', 'page', 'limit']);
+
+function normalizedCacheUrl(url: URL, version = CACHE_VERSION): URL {
   const normalizedUrl = new URL(url);
   normalizedUrl.search = '';
-  const entries = Array.from(url.searchParams.entries()).sort(([a], [b]) => a.localeCompare(b));
-  for (const [key, value] of entries) {
-    if (key !== 'cv') normalizedUrl.searchParams.append(key, value);
+  const pathname = normalizedUrl.pathname;
+  const params: [string, string][] = [];
+
+  if (/^\/categoria\/[^/]+$/.test(pathname)) {
+    for (const key of ['brand', 'min_price', 'max_price', 'page', 'sort']) {
+      if (!CATEGORY_FILTER_PARAMS.has(key)) continue;
+      const raw = url.searchParams.get(key);
+      if (raw === null) continue;
+      const value = raw.trim();
+      if (!value) continue;
+      if (key === 'page') {
+        const num = Number(value);
+        if (Number.isFinite(num) && num > 1) params.push([key, String(Math.trunc(num))]);
+      } else if (key === 'min_price' || key === 'max_price') {
+        const num = Number(value);
+        if (Number.isFinite(num) && num > 0) params.push([key, String(num)]);
+      } else if (key === 'sort') {
+        if (VALID_SORT_VALUES.has(value)) params.push([key, value]);
+      } else {
+        params.push([key, value]);
+      }
+    }
+  } else if (/^\/busqueda\/[^/]+$/.test(pathname)) {
+    const raw = url.searchParams.get('page');
+    const num = raw ? Number(raw.trim()) : NaN;
+    if (Number.isFinite(num) && num > 0) params.push(['page', String(Math.trunc(num))]);
+  } else if (pathname === '/api/search') {
+    for (const key of ['q', 'category', 'brand', 'page', 'limit']) {
+      if (!SEARCH_API_PARAMS.has(key)) continue;
+      const raw = url.searchParams.get(key);
+      if (raw === null) continue;
+      const value = raw.trim();
+      if (!value) continue;
+      if (key === 'page' || key === 'limit') {
+        const num = Number(value);
+        if (Number.isFinite(num) && num > 0) params.push([key, String(Math.trunc(num))]);
+      } else if (key === 'q') {
+        params.push([key, value.replace(/\s+/g, ' ')]);
+      } else {
+        params.push([key, value]);
+      }
+    }
   }
+
+  params.sort(([a], [b]) => a.localeCompare(b));
+  // Conserva parámetros repetidos? Solo se toma el primero de cada clave
+  // (searchParams.get) para acotar variantes.
+  for (const [key, value] of params) normalizedUrl.searchParams.append(key, value);
   normalizedUrl.searchParams.set('cv', version);
   return normalizedUrl;
+}
+
+function cacheKeyUrl(url: URL, version = CACHE_VERSION): URL {
+  return normalizedCacheUrl(url, version);
 }
 
 function cacheKeyFor(url: URL): Request {
@@ -185,6 +252,24 @@ function cacheKeyFor(url: URL): Request {
 function staleKeyFor(url: URL, version = CACHE_VERSION): Request {
   const normalizedUrl = cacheKeyUrl(url, version);
   return new Request(new URL(`/__stale${normalizedUrl.pathname}${normalizedUrl.search}`, normalizedUrl));
+}
+
+async function matchStale(cache: Cache, url: URL): Promise<Response | null> {
+  for (const version of [CACHE_VERSION, ...FALLBACK_CACHE_VERSIONS]) {
+    try {
+      const stale = await cache.match(staleKeyFor(url, version));
+      if (stale) {
+        const headers = new Headers(stale.headers);
+        headers.set('X-Cache', 'STALE');
+        headers.set('X-Cache-Version', version);
+        headers.set('Cache-Control', 'no-store');
+        return new Response(stale.body, { status: 200, headers });
+      }
+    } catch {
+      // Esta versión no tiene copia stale → probar la siguiente
+    }
+  }
+  return null;
 }
 
 function unavailableResponse(pathname: string, retryAfter = '300'): Response {
@@ -252,6 +337,15 @@ export const onRequest = defineMiddleware(async (context, next) => {
 
   const { pathname } = new URL(context.request.url);
 
+  // Sondas automáticas comunes (PHP/WordPress/.git/.env): 404 plano sin
+  // renderizar el layout completo ni tocar D1.
+  if (/\.(?:php|asp|aspx|jsp|cgi)$/i.test(pathname) || /^\/(?:wp-|xmlrpc|\.git|\.env)/i.test(pathname)) {
+    return new Response('Not Found', {
+      status: 404,
+      headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=86400' },
+    });
+  }
+
   // Only protect /admin routes
   let isAdmin = false;
   if (pathname.startsWith('/admin')) {
@@ -304,32 +398,29 @@ export const onRequest = defineMiddleware(async (context, next) => {
 
   // 2) Render the page. On failure (e.g. D1 quota exhausted) serve the last
   //    good edge copy if we have one, otherwise a friendly 503 — never leak
-  //    stack traces or return an empty body.
-  let response: Response;
+  //    stack traces or return an empty body. Also treat 5xx responses as
+  //    failure (some pages catch errors and Astro returns 500 without throw).
+  let response: Response | null = null;
+  let renderFailed = false;
   try {
     response = await next();
+    if (response.status >= 500) renderFailed = true;
   } catch (err: any) {
     console.error(`[render] ${context.request.method} ${pathname} failed:`, err?.message || err);
+    renderFailed = true;
+  }
 
-    if (rule && cache) {
-      for (const version of [CACHE_VERSION, ...FALLBACK_CACHE_VERSIONS]) {
-        try {
-          const stale = await cache.match(staleKeyFor(new URL(context.request.url), version));
-          if (stale) {
-            const headers = new Headers(stale.headers);
-            headers.set('X-Cache', 'STALE');
-            headers.set('X-Cache-Version', version);
-            headers.set('Cache-Control', 'no-store');
-            return new Response(stale.body, { status: 200, headers });
-          }
-        } catch {
-          // Esta versión no tiene copia stale → probar la siguiente
-        }
-      }
+  if (renderFailed) {
+    if (response) {
+      try { response.body?.cancel(); } catch {}
     }
-
+    if (rule && cache) {
+      const stale = await matchStale(cache, new URL(context.request.url));
+      if (stale) return stale;
+    }
     return unavailableResponse(pathname);
   }
+  if (!response) return unavailableResponse(pathname);
 
   // 3) MISS → store public 200 HTML at the edge (max-age for browsers,
   //    s-maxage for the edge cache; never cache Set-Cookie responses),

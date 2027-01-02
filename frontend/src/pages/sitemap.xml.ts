@@ -1,6 +1,6 @@
 import type { APIRoute } from "astro";
 import type { D1Database } from "@cloudflare/workers-types";
-import { getAllCategoriesTree } from "../lib/d1";
+import { getCachedCategoriesTree, cachedFacet } from "../lib/d1";
 
 const BASE_URL = "https://lanuscomputacion.com";
 
@@ -65,28 +65,22 @@ export const GET: APIRoute = async ({ locals }) => {
   const DB = locals.runtime.env.DB as D1Database;
 
   // Solo productos publicados (los archivados tienen noindex y no deben
-  // aparecer en el sitemap).
-  let products: { slug: string; last_api_update: string | null; created_at: string | null }[] = [];
-  try {
+  // aparecer en el sitemap). Cacheado en edge 1h con respaldo stale: al ser
+  // cacheado también por el middleware, el scan de ~1.076 filas se hace como
+  // máximo una vez por hora y colonia, no en cada request de crawlers.
+  const products = await cachedFacet('/sitemap/products/v1', 3600, async () => {
     const { results } = await DB.prepare(
       "SELECT slug, last_api_update, created_at FROM products WHERE status = 'published' ORDER BY last_api_update DESC"
     ).all<{ slug: string; last_api_update: string | null; created_at: string | null }>();
-    products = results || [];
-  } catch (e) {
-    console.error("D1 Error in sitemap.xml.ts (products):", e);
-    products = [];
-  }
+    return results || [];
+  });
 
   // Solo categorías y subcategorías con productos (mismo árbol filtrado que el
   // menú y el breadcrumb). Las categorías vacías responden 404.
-  let categories: { slug: string }[] = [];
-  try {
-    const tree = await getAllCategoriesTree(DB);
-    categories = tree.flatMap((parent) => [parent, ...parent.subcategories]).map((c) => ({ slug: c.slug }));
-  } catch (e) {
-    console.error("D1 Error in sitemap.xml.ts (categories):", e);
-    categories = [];
-  }
+  const tree = await getCachedCategoriesTree(DB);
+  const categories: { slug: string }[] = tree
+    .flatMap((parent) => [parent, ...parent.subcategories])
+    .map((c) => ({ slug: c.slug }));
 
   let sitemap = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">

@@ -35,19 +35,14 @@ export const GET: APIRoute = async ({ locals, request }) => {
     sql += " ORDER BY available_qty DESC, title ASC LIMIT ? OFFSET ?";
     binds.push(limit, offset);
 
-    // Single pass: rows + total via window count (halves D1 rows read per search)
-    let rows: (Product & { total_count: number })[] = [];
-    try {
-      const { results } = await DB
-        .prepare(sql)
-        .bind(...binds)
-        .all<Product & { total_count: number }>();
-      rows = results;
-    } catch (e) {
-      console.error("Error fetching search results:", e);
-    }
-
-    const products = rows || [];
+    // Single pass: rows + total via window count (halves D1 rows read per search).
+    // Si D1 falla, el error sube al catch externo (500) para que el middleware
+    // sirva la copia stale en vez de cachear un 200 vacío.
+    const { results } = await DB
+      .prepare(sql)
+      .bind(...binds)
+      .all<Product & { total_count: number }>();
+    const products = results || [];
     const total = products.length > 0 ? products[0].total_count : 0;
 
     return new Response(JSON.stringify({

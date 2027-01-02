@@ -2,31 +2,28 @@
 import BaseLayout from '../layouts/BaseLayout.astro';
 import BrandsSection from '../components/home/BrandsSection.astro';
 import BestSellersCarousel from '../components/home/BestSellersCarousel.astro';
-import { getCategories, getCachedBestSellers } from '../lib/d1';
+import { getCategories, getCachedBestSellers, cachedFacet } from '../lib/d1';
 
 const DB = Astro.locals.runtime.env.DB;
-const categories = await getCategories(DB);
+// Categorías y miniaturas de portada cacheadas en edge con respaldo stale:
+// la home sigue funcionando aunque D1 esté bloqueado por cuota.
+const categories = await cachedFacet('/home/categories/v1', 86400, () => getCategories(DB));
 const bestSellers = await getCachedBestSellers(DB);
 
 const categoryIds = categories.slice(0, 8).map(c => c.id);
 const placeholders = categoryIds.map(() => '?').join(',');
-let catImages: { category_id: string; thumbnail: string }[] = [];
-
-if (categoryIds.length > 0) {
-  try {
-    const { results } = await DB.prepare(`
-      SELECT category_id, thumbnail
-      FROM products
-      WHERE status = 'published' AND thumbnail != '' AND category_id IN (${placeholders})
-      GROUP BY category_id
-    `).bind(...categoryIds).all<{ category_id: string; thumbnail: string }>();
-    catImages = results || [];
-  } catch (e) {
-    console.error("D1 Error in index.astro:", e);
-    catImages = [];
-  }
-}
-const imageMap = Object.fromEntries(catImages.map(r => [r.category_id, r.thumbnail]));
+const catImages = categoryIds.length > 0
+  ? await cachedFacet('/home/cat-images/v1', 3600, async () => {
+      const { results } = await DB.prepare(`
+        SELECT category_id, thumbnail
+        FROM products
+        WHERE status = 'published' AND thumbnail != '' AND category_id IN (${placeholders})
+        GROUP BY category_id
+      `).bind(...categoryIds).all<{ category_id: string; thumbnail: string }>();
+      return results || [];
+    })
+  : [];
+const imageMap = Object.fromEntries(catImages.map((r: { category_id: string; thumbnail: string }) => [r.category_id, r.thumbnail]));
 
 const staticSlideImages: Record<string, { src: string; alt: string }> = {
   cat_celulares: {

@@ -48,6 +48,14 @@ export type Category = {
 // cambian como máximo con cada sync horario de Mercado Libre, así que se
 // guardan en el Cache API del edge y no se re-ejecutan contra D1 en cada
 // render (cada uno escanea products completa ≈ 2.000 filas leídas).
+//
+// El vencimiento lógico (freshUntil) va dentro del JSON y la entrada se
+// conserva hasta 7 días en el edge: si D1 falla o está bloqueado por cuota, se
+// devuelve la última copia buena en lugar de romper la página.
+type FacetEnvelope<T> = { v: 1; freshUntil: number; value: T };
+const FACET_STALE_TTL_SECONDS = 604800; // 7 días
+const facetInflight = new Map<string, Promise<unknown>>();
+
 export async function cachedFacet<T>(cacheKey: string, ttlSeconds: number, compute: () => Promise<T>): Promise<T> {
   // En Cloudflare Pages/Workers, caches.default es global nativo
   // Durante prerendering (build time) caches no existe → desactivar caché.
@@ -55,68 +63,70 @@ export async function cachedFacet<T>(cacheKey: string, ttlSeconds: number, compu
   if (!cache) return compute();
 
   const req = new Request(new URL(`/__facet${cacheKey}`, 'https://lanuscomputacion.com'));
+  let stale: FacetEnvelope<T> | null = null;
   try {
     const hit = await cache.match(req);
-    if (hit) return (await hit.json()) as T;
+    if (hit) {
+      const data = (await hit.json()) as FacetEnvelope<T>;
+      if (data && data.v === 1 && typeof data.freshUntil === 'number' && 'value' in data) {
+        if (Date.now() < data.freshUntil) return data.value;
+        stale = data;
+      }
+    }
   } catch {
-    // Caché no disponible → calcular de todos modos
+    // Caché no disponible o formato viejo → recalcular
   }
 
-  const value = await compute();
+  // Dedupe de cómputos simultáneos dentro del mismo isolate (evita stampede).
+  const pending = facetInflight.get(cacheKey) as Promise<T> | undefined;
+  if (pending) return pending;
+
+  const work = (async () => {
+    try {
+      const value = await compute();
+      try {
+        const envelope: FacetEnvelope<T> = {
+          v: 1,
+          freshUntil: Date.now() + Math.max(0, ttlSeconds) * 1000,
+          value,
+        };
+        await cache.put(
+          req,
+          new Response(JSON.stringify(envelope), {
+            headers: {
+              'Content-Type': 'application/json',
+              'Cache-Control': `public, s-maxage=${FACET_STALE_TTL_SECONDS}, max-age=0`,
+            },
+          }),
+        );
+      } catch {
+        // Si el put falla igual devolvemos el valor calculado
+      }
+      return value;
+    } catch (err) {
+      if (stale) {
+        console.warn('[cache] Sirviendo faceta stale por error de origen:', cacheKey);
+        return stale.value;
+      }
+      throw err;
+    }
+  })();
+
+  facetInflight.set(cacheKey, work);
   try {
-    await cache.put(
-      req,
-      new Response(JSON.stringify(value), {
-        headers: {
-          'Content-Type': 'application/json',
-          'Cache-Control': `public, s-maxage=${ttlSeconds}, max-age=0`,
-        },
-      }),
-    );
-  } catch {
-    // Si el put falla igual devolvemos el valor calculado
+    return await work;
+  } finally {
+    facetInflight.delete(cacheKey);
   }
-  return value;
-};
+}
 
 // ── Cached categories tree (evita doble query en Header + MegaMenu) ─────────
-// El árbol de categorías cambia solo con sync horario de ML → cache 1 hora en edge.
+// El árbol de categorías cambia solo con sync horario de ML. Se cachea 24h con
+// respaldo stale (el conteo por categoría escanea products ≈ 2.400 filas).
 export async function getCachedCategoriesTree(db: D1Database): Promise<CategoryTree[]> {
-  const cache = typeof caches !== 'undefined' ? caches.default : (globalThis as any).caches?.default;
-  // v3: normalización de categorías (Periféricos + Monitores y Accesorios).
-  const cacheKey = '/__categories/tree/v3';
-  const ttlSeconds = 3600; // 1 hora
-
-  if (cache) {
-    try {
-      const req = new Request(new URL(cacheKey, 'https://lanuscomputacion.com'));
-      const hit = await cache.match(req);
-      if (hit) return (await hit.json()) as CategoryTree[];
-    } catch {
-      // Cache unavailable → fallback to DB
-    }
-  }
-
-  const value = await getAllCategoriesTree(db);
-
-  if (cache) {
-    try {
-      const req = new Request(new URL(cacheKey, 'https://lanuscomputacion.com'));
-      await cache.put(
-        req,
-        new Response(JSON.stringify(value), {
-          headers: {
-            'Content-Type': 'application/json',
-            'Cache-Control': `public, s-maxage=${ttlSeconds}, max-age=0`,
-          },
-        }),
-      );
-    } catch {
-      // Cache put failed → return value anyway
-    }
-  }
-  return value;
-};
+  // v4: envelope con freshUntil + fallback stale ante D1 bloqueado.
+  return cachedFacet('/categories/tree/v4', 86400, () => getAllCategoriesTree(db));
+}
 
 // Las subcategorías se filtran por uno o varios valores de subcategory_name
 // (ID nuevo, slug o alias legacy). Ver lib/categories.ts.
@@ -145,38 +155,41 @@ export async function getProducts(db: D1Database, options?: {
   sort?: string;
   includeArchived?: boolean;
 }): Promise<Product[]> {
-  let sql = `SELECT id, title, slug, price, cost_price, thumbnail, category_id, category_name, subcategory_name, available_qty, dollar_rate, brand, free_shipping, provider_store, iva_pct, internal_tax_pct, status, ml_item_id, ml_category_id FROM products WHERE ${options?.includeArchived ? "status IN ('published','archived')" : "status = 'published'"}`;
+  // includeArchived: products.status hoy solo tiene 'published' y 'archived'.
+  // Omitir el predicado de status permite que SQLite recorra el índice de
+  // orden (category_id, available_qty DESC, created_at DESC) con LIMIT 20 en
+  // vez de ordenar toda la categoría en un temp B-tree (4.108 → 20 filas leídas).
+  const statusClause = options?.includeArchived ? '' : "status = 'published'";
+  let sql = `SELECT id, title, slug, price, cost_price, thumbnail, category_id, category_name, subcategory_name, available_qty, dollar_rate, brand, free_shipping, provider_store, iva_pct, internal_tax_pct, status, ml_item_id, ml_category_id FROM products${statusClause ? ` WHERE ${statusClause}` : ''}`;
   const binds: any[] = [];
+  const appendCondition = (cond: string, ...values: any[]) => {
+    sql += sql.includes(' WHERE ') ? ` AND ${cond}` : ` WHERE ${cond}`;
+    binds.push(...values);
+  };
 
   if (options?.category && options.category !== 'todas') {
-    sql += " AND category_id = ?";
-    binds.push(options.category);
+    appendCondition("category_id = ?", options.category);
   }
   const subcategoryFilter = buildSubcategoryClause(options?.subcategory);
   if (subcategoryFilter.clause) {
-    sql += subcategoryFilter.clause;
-    binds.push(...subcategoryFilter.binds);
+    appendCondition(subcategoryFilter.clause.replace(/^ AND /, ''), ...subcategoryFilter.binds);
   }
   if (options?.brand) {
-    sql += " AND brand = ?";
-    binds.push(options.brand);
+    appendCondition("brand = ?", options.brand);
   }
   if (options?.search) {
-    sql += " AND (title LIKE ? OR brand LIKE ? OR ean LIKE ?)";
+    appendCondition("(title LIKE ? OR brand LIKE ? OR ean LIKE ?)");
     const term = `%${options.search}%`;
     binds.push(term, term, term);
   }
   if (options?.store) {
-    sql += " AND provider_store = ?";
-    binds.push(options.store);
+    appendCondition("provider_store = ?", options.store);
   }
   if (options?.minPrice && options.minPrice > 0) {
-    sql += " AND price >= ?";
-    binds.push(options.minPrice);
+    appendCondition("price >= ?", options.minPrice);
   }
   if (options?.maxPrice && options.maxPrice > 0) {
-    sql += " AND price <= ?";
-    binds.push(options.maxPrice);
+    appendCondition("price <= ?", options.maxPrice);
   }
 
   switch (options?.sort) {
@@ -257,22 +270,14 @@ export async function getAllCategoriesTree(db: D1Database): Promise<CategoryTree
   // que el listado). Se usa para ocultar del menú y del sitemap las categorías
   // vacías (ej. monitores-accesorios, celulares-smartphones) y para que el
   // breadcrumb no linkee a páginas que devuelven 404.
-  let countRows: { category_id: string; subcategory_name: string | null; n: number }[] = [];
-  try {
-    const res = await db.prepare(
-      `SELECT category_id, subcategory_name, COUNT(*) AS n
-         FROM products
-        WHERE status IN ('published', 'archived')
-        GROUP BY category_id, subcategory_name`,
-    ).all<{ category_id: string; subcategory_name: string | null; n: number }>();
-    countRows = res.results ?? [];
-  } catch (e) {
-    console.error('[categories] Error counting products:', e);
-    return parents.map(p => ({
-      ...p,
-      subcategories: childrenMap.get(p.id) ?? [],
-    }));
-  }
+  // Si D1 falla, dejamos que el error suba: cachedFacet sirve la última copia
+  // buena (stale) en lugar de cachear 24h un árbol con categorías vacías.
+  const res = await db.prepare(
+    `SELECT category_id, subcategory_name, COUNT(*) AS n
+       FROM products
+       GROUP BY category_id, subcategory_name`,
+  ).all<{ category_id: string; subcategory_name: string | null; n: number }>();
+  const countRows = res.results ?? [];
 
   const parentCounts = new Map<string, number>();
   for (const row of countRows) {
@@ -350,21 +355,24 @@ export async function getCategoryById(db: D1Database, id: string): Promise<Categ
 }
 
 export async function getProductCount(db: D1Database, category?: string, subcategory?: string | string[], brand?: string, includeArchived?: boolean): Promise<number> {
-  let sql = `SELECT COUNT(*) as count FROM products WHERE ${includeArchived ? "status IN ('published','archived')" : "status = 'published'"}`;
+  // includeArchived: ver nota en getProducts (products.status solo published/archived).
+  const statusClause = includeArchived ? '' : "status = 'published'";
+  let sql = `SELECT COUNT(*) as count FROM products${statusClause ? ` WHERE ${statusClause}` : ''}`;
   const binds: any[] = [];
+  const appendCondition = (cond: string, ...values: any[]) => {
+    sql += sql.includes(' WHERE ') ? ` AND ${cond}` : ` WHERE ${cond}`;
+    binds.push(...values);
+  };
 
   if (category && category !== 'todas') {
-    sql += " AND category_id = ?";
-    binds.push(category);
+    appendCondition("category_id = ?", category);
   }
   const subcategoryFilter = buildSubcategoryClause(subcategory);
   if (subcategoryFilter.clause) {
-    sql += subcategoryFilter.clause;
-    binds.push(...subcategoryFilter.binds);
+    appendCondition(subcategoryFilter.clause.replace(/^ AND /, ''), ...subcategoryFilter.binds);
   }
   if (brand) {
-    sql += " AND brand = ?";
-    binds.push(brand);
+    appendCondition("brand = ?", brand);
   }
 
   const result = await db.prepare(sql).bind(...binds).first<{ count: number }>();
@@ -372,7 +380,8 @@ export async function getProductCount(db: D1Database, category?: string, subcate
 }
 
 export async function getBrandsByCategory(db: D1Database, categoryId?: string, subcategory?: string | string[], includeArchived?: boolean): Promise<{ brand: string; count: number }[]> {
-  let sql = `SELECT brand, COUNT(*) as count FROM products WHERE ${includeArchived ? "status IN ('published','archived')" : "status = 'published'"} AND brand IS NOT NULL AND brand != ''`;
+  const statusClause = includeArchived ? '' : "status = 'published'";
+  let sql = `SELECT brand, COUNT(*) as count FROM products${statusClause ? ` WHERE ${statusClause} AND` : ' WHERE'} brand IS NOT NULL AND brand != ''`;
   const binds: any[] = [];
 
   if (categoryId && categoryId !== 'todas') {
@@ -383,6 +392,12 @@ export async function getBrandsByCategory(db: D1Database, categoryId?: string, s
   if (subcategoryFilter.clause) {
     sql += subcategoryFilter.clause;
     binds.push(...subcategoryFilter.binds);
+  }
+
+  // En subcategorías, forzar el índice compuesto: sin el hint SQLite elige el
+  // índice de marca de toda la categoría padre (2.098 filas en Computación).
+  if (subcategoryFilter.clause && categoryId && categoryId !== 'todas') {
+    sql = sql.replace('FROM products', 'FROM products INDEXED BY idx_products_cat_subcat_brand');
   }
 
   sql += " GROUP BY brand ORDER BY count DESC LIMIT 20";
@@ -490,39 +505,7 @@ export async function getActivePromotions(db: D1Database): Promise<Promotion[]> 
 // ── Cached active promotions (evita query en cada página de producto) ────────
 // Las promociones cambian con sync horario → cache 1 hora en edge.
 export async function getCachedActivePromotions(db: D1Database): Promise<Promotion[]> {
-  const cache = typeof caches !== 'undefined' ? caches.default : (globalThis as any).caches?.default;
-  const cacheKey = '/__promotions/active';
-  const ttlSeconds = 3600; // 1 hora
-
-  if (cache) {
-    try {
-      const req = new Request(new URL(cacheKey, 'https://lanuscomputacion.com'));
-      const hit = await cache.match(req);
-      if (hit) return (await hit.json()) as Promotion[];
-    } catch {
-      // Cache unavailable → fallback to DB
-    }
-  }
-
-  const value = await getActivePromotions(db);
-
-  if (cache) {
-    try {
-      const req = new Request(new URL(cacheKey, 'https://lanuscomputacion.com'));
-      await cache.put(
-        req,
-        new Response(JSON.stringify(value), {
-          headers: {
-            'Content-Type': 'application/json',
-            'Cache-Control': `public, s-maxage=${ttlSeconds}, max-age=0`,
-          },
-        }),
-      );
-    } catch {
-      // Cache put failed → return value anyway
-    }
-  }
-  return value;
+  return cachedFacet('/promotions/active/v2', 3600, () => getActivePromotions(db));
 };
 
 export function computePromoDiscount(
@@ -690,41 +673,9 @@ export async function getActiveB2bRules(db: D1Database): Promise<B2bRule[]> {
 }
 
 // ── Cached active B2B rules (evita query en cada ProductGrid) ────────────────
-// Las reglas B2B cambian raramente → cache 1 hora en edge.
+// Las reglas B2B cambian raramente → cache 1 hora en edge con stale fallback.
 export async function getCachedActiveB2bRules(db: D1Database): Promise<B2bRule[]> {
-  const cache = typeof caches !== 'undefined' ? caches.default : (globalThis as any).caches?.default;
-  const cacheKey = '/__b2b/rules/active';
-  const ttlSeconds = 3600; // 1 hora
-
-  if (cache) {
-    try {
-      const req = new Request(new URL(cacheKey, 'https://lanuscomputacion.com'));
-      const hit = await cache.match(req);
-      if (hit) return (await hit.json()) as B2bRule[];
-    } catch {
-      // Cache unavailable → fallback to DB
-    }
-  }
-
-  const value = await getActiveB2bRules(db);
-
-  if (cache) {
-    try {
-      const req = new Request(new URL(cacheKey, 'https://lanuscomputacion.com'));
-      await cache.put(
-        req,
-        new Response(JSON.stringify(value), {
-          headers: {
-            'Content-Type': 'application/json',
-            'Cache-Control': `public, s-maxage=${ttlSeconds}, max-age=0`,
-          },
-        }),
-      );
-    } catch {
-      // Cache put failed → return value anyway
-    }
-  }
-  return value;
+  return cachedFacet('/b2b/rules/active/v2', 3600, () => getActiveB2bRules(db));
 };
 
 export async function getB2bRuleForCategory(db: D1Database, categoryName: string): Promise<B2bRule> {
@@ -1049,87 +1000,56 @@ export async function logMeliEvent(
 // ── Cached best sellers para home page (evita queries pesadas en index) ───────
 // Los "más vendidos" cambian con sync horario → cache 1 hora en edge.
 export async function getCachedBestSellers(db: D1Database): Promise<any[]> {
-  const cache = typeof caches !== 'undefined' ? caches.default : (globalThis as any).caches?.default;
-  const cacheKey = '/__bestsellers/home';
-  const ttlSeconds = 3600; // 1 hora
+  return cachedFacet('/bestsellers/home/v2', 3600, async () => {
+    const toCard = (p: any) => ({
+      id: p.id,
+      title: p.title,
+      price: p.price,
+      image: p.thumbnail,
+      slug: p.slug,
+      categoryName: p.category_name,
+      freeShipping: p.free_shipping === 1,
+      dollarRate: p.dollar_rate,
+      ivaPct: p.iva_pct,
+      internalTaxPct: p.internal_tax_pct,
+      availableQty: p.available_qty,
+    });
 
-  if (cache) {
-    try {
-      const req = new Request(new URL(cacheKey, 'https://lanuscomputacion.com'));
-      const hit = await cache.match(req);
-      if (hit) return (await hit.json()) as any[];
-    } catch {
-      // Cache unavailable → fallback to DB
+    const groups: { where: string }[] = [
+      { where: "category_name = 'Seguridad'" },
+      { where: "title LIKE '%Monitor%'" },
+      { where: "title LIKE '%Notebook%'" },
+      { where: "title LIKE '%Router%'" },
+    ];
+    const selected = new Map<string, any>();
+
+    for (const g of groups) {
+      const { results } = await db.prepare(`
+        SELECT id, title, price, thumbnail, slug, category_name, available_qty,
+               dollar_rate, free_shipping, iva_pct, internal_tax_pct, sold_qty
+        FROM products
+        WHERE status = 'published' AND available_qty > 0 AND price > 0
+          AND (${g.where})
+        ORDER BY sold_qty DESC, created_at DESC
+        LIMIT 5
+      `).all();
+      for (const p of results || []) selected.set(String(p.id), p);
     }
-  }
+    if (selected.size < 20) {
+      const { results } = await db.prepare(`
+        SELECT id, title, price, thumbnail, slug, category_name, available_qty,
+               dollar_rate, free_shipping, iva_pct, internal_tax_pct, sold_qty
+        FROM products
+        WHERE status = 'published' AND available_qty > 0 AND price > 0
+        ORDER BY sold_qty DESC, created_at DESC
+        LIMIT 60
+      `).all();
+      for (const p of results || []) {
+        if (selected.size >= 20) break;
+        if (!selected.has(String(p.id))) selected.set(String(p.id), p);
+      }
+    }
 
-  // Replica la lógica de index.astro
-  const toCard = (p: any) => ({
-    id: p.id,
-    title: p.title,
-    price: p.price,
-    image: p.thumbnail,
-    slug: p.slug,
-    categoryName: p.category_name,
-    freeShipping: p.free_shipping === 1,
-    dollarRate: p.dollar_rate,
-    ivaPct: p.iva_pct,
-    internalTaxPct: p.internal_tax_pct,
-    availableQty: p.available_qty,
+    return [...selected.values()].map(toCard);
   });
-
-  const groups: { where: string }[] = [
-    { where: "category_name = 'Seguridad'" },
-    { where: "title LIKE '%Monitor%'" },
-    { where: "title LIKE '%Notebook%'" },
-    { where: "title LIKE '%Router%'" },
-  ];
-  const selected = new Map<string, any>();
-
-  for (const g of groups) {
-    const { results } = await db.prepare(`
-      SELECT id, title, price, thumbnail, slug, category_name, available_qty,
-             dollar_rate, free_shipping, iva_pct, internal_tax_pct, sold_qty
-      FROM products
-      WHERE status = 'published' AND available_qty > 0 AND price > 0
-        AND (${g.where})
-      ORDER BY sold_qty DESC, created_at DESC
-      LIMIT 5
-    `).all();
-    for (const p of results || []) selected.set(String(p.id), p);
-  }
-  if (selected.size < 20) {
-    const { results } = await db.prepare(`
-      SELECT id, title, price, thumbnail, slug, category_name, available_qty,
-             dollar_rate, free_shipping, iva_pct, internal_tax_pct, sold_qty
-      FROM products
-      WHERE status = 'published' AND available_qty > 0 AND price > 0
-      ORDER BY sold_qty DESC, created_at DESC
-      LIMIT 60
-    `).all();
-    for (const p of results || []) {
-      if (selected.size >= 20) break;
-      if (!selected.has(String(p.id))) selected.set(String(p.id), p);
-    }
-  }
-
-  const value = [...selected.values()].map(toCard);
-
-  if (cache) {
-    try {
-      const req = new Request(new URL(cacheKey, 'https://lanuscomputacion.com'));
-      await cache.put(
-        req,
-        new Response(JSON.stringify(value), {
-          headers: {
-            'Content-Type': 'application/json',
-            'Cache-Control': `public, s-maxage=${3600}, max-age=0`,
-          },
-        }),
-      );
-    } catch {
-      // Cache put failed → return value anyway
-    }
-  }
-  return value;
 }
