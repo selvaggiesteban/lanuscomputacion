@@ -11,7 +11,7 @@ export const LEGACY_CATEGORY_REDIRECTS: Record<string, string> = {
   'imagen': 'impresion',
   'estuches': 'accesorios-celulares',
   'conectividad': 'conectividad-redes',
-  'perif-ricos': 'computacion',
+  'perif-ricos': 'perifericos',
   'seguridad': 'camaras-accesorios',
   'impresoras': 'impresion',
   'simuladores': 'consolas-videojuegos',

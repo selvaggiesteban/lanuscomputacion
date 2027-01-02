@@ -182,6 +182,14 @@ const CATEGORIES: CategorySeed[] = [
     picture: "",
   },
   {
+    id: "sub_computacion_perifericos",
+    name: "Periféricos",
+    slug: "perifericos",
+    parent_id: "cat_computacion",
+    level: 1,
+    picture: "",
+  },
+  {
     id: "sub_computacion_almacenamiento",
     name: "Almacenamiento",
     slug: "almacenamiento",

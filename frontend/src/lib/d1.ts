@@ -83,8 +83,8 @@ export async function cachedFacet<T>(cacheKey: string, ttlSeconds: number, compu
 // El árbol de categorías cambia solo con sync horario de ML → cache 1 hora en edge.
 export async function getCachedCategoriesTree(db: D1Database): Promise<CategoryTree[]> {
   const cache = typeof caches !== 'undefined' ? caches.default : (globalThis as any).caches?.default;
-  // v2: árbol filtrado (solo categorías/subcategorías con productos).
-  const cacheKey = '/__categories/tree/v2';
+  // v3: normalización de categorías (Periféricos + Monitores y Accesorios).
+  const cacheKey = '/__categories/tree/v3';
   const ttlSeconds = 3600; // 1 hora
 
   if (cache) {

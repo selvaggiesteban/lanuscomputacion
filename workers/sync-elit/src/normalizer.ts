@@ -74,6 +74,7 @@ export function normalizeElitProduct(elitProduct: Record<string, any>, dollarRat
     sub_computacion_pc: "Computadoras",
     sub_computacion_conectividad: "Conectividad",
     sub_computacion_monitores: "Imagen",
+    sub_computacion_perifericos: "Periféricos",
     sub_computacion_almacenamiento: "Almacenamiento",
     sub_computacion_memorias: "Memorias",
     sub_computacion_cables: "Cables",

@@ -174,6 +174,32 @@ export const CATEGORY_SEO_CONTENT: Record<string, CategorySeoContent> = {
     ],
   },
 
+  'perifericos': {
+    metaDescription: 'Periféricos de PC en Lanús: mouse, teclados, mouse pads y punteros de marcas reconocidas. Precios actualizados, stock real y envíos a Zona Sur.',
+    sections: [
+      {
+        heading: 'Mouse, teclados y accesorios para trabajar y jugar',
+        body: 'La subcategoría Periféricos reúne los dispositivos que usás a diario para controlar la computadora: mouse, teclados, mouse pads y punteros. Cambiar o sumar un periférico mejora la comodidad, la precisión y la velocidad de tareas cotidianas, tanto en una oficina como en un setup de gaming o edición.',
+      },
+      {
+        heading: 'Cómo elegir un mouse cómodo y preciso',
+        body: 'Para trabajo general alcanza un mouse óptico confiable con rueda de desplazamiento; para diseño o gaming conviene revisar la sensibilidad, la tasa de reporte y el tipo de sensor. El tamaño y la forma deben acompañar tu tipo de agarre, y un modelo inalámbrico con buena autonomía despeja el escritorio sin perder respuesta.',
+      },
+      {
+        heading: 'Teclados mecánicos, de membrana y distribución correcta',
+        body: 'Los teclados de membrana son silenciosos y económicos para oficina, mientras que los mecánicos ofrecen mayor durabilidad y una pulsación más definida según el switch elegido. Verificá el layout en español para escribir con acentos y la tecla Ñ, y sumá un reposamuñecas si pasás muchas horas frente al equipo.',
+      },
+      {
+        heading: 'Mouse pads y punteros para completar el setup',
+        body: 'Un mouse pad de tela mejora el deslizamiento y protege la superficie del escritorio; los modelos grandes cubren teclado y mouse, y los de goma o base firme evitan desplazamientos. Los punteros y lápices ópticos sirven para presentaciones, pizarras interactivas y tareas de dibujo o señalamiento en pantallas grandes.',
+      },
+      {
+        heading: 'Periféricos con stock y asesoramiento en Zona Sur',
+        body: 'Renovamos stock y actualizamos los precios según la cotización del dólar BCRA. Si dudás entre dos modelos, contanos para qué equipo y uso los necesitás y te recomendamos la opción adecuada. Entregamos en Lanús, Zona Sur y AMBA, y ofrecemos precios mayoristas para empresas, oficinas y revendedores.',
+      },
+    ],
+  },
+
   'monitores-accesorios': {
     metaDescription: 'Monitores y accesorios para PC en Lanús: pantallas Full HD, QHD, 4K, gaming, soportes y cables. Precio actualizado y garantía.',
     sections: [

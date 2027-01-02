@@ -141,10 +141,11 @@ const CACHE_RULES: { test: RegExp; sMaxAge: number }[] = [
 const STALE_TTL = 604800; // 7 days
 
 // Bump this to invalidate every edge cache entry at once (deploy-time cache bust).
-const CACHE_VERSION = 'v7-20261231';
+const CACHE_VERSION = 'v8-20270102';
 // Copias stale de versiones anteriores: si D1 no responde (p. ej. límite diario
 // free tier agotado) se sirve la última copia buena conocida en vez de un 503.
 const FALLBACK_CACHE_VERSIONS = [
+  'v7-20261231',
   'v6-20261231',
   'v5-20261231',
   'v4-20261224',

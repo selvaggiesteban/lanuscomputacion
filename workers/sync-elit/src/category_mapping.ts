@@ -36,6 +36,7 @@ const SUB = {
   COMP_PC: "sub_computacion_pc",
   COMP_CONECTIVIDAD: "sub_computacion_conectividad",
   COMP_MONITORES: "sub_computacion_monitores",
+  COMP_PERIFERICOS: "sub_computacion_perifericos",
   COMP_ALMACENAMIENTO: "sub_computacion_almacenamiento",
   COMP_MEMORIAS: "sub_computacion_memorias",
   COMP_CABLES: "sub_computacion_cables",
@@ -85,9 +86,13 @@ const SUBCATEGORY_MAP: Record<string, CategoryMapping> = {
   "Impresoras|Plotters":                   { category_id: CAT.COMPUTACION, subcategory_name: SUB.COMP_IMPRESION },
 
   // --- Periféricos ---
-  "Perifericos|Teclados":                  { category_id: CAT.COMPUTACION, subcategory_name: SUB.COMP_TABLETS },
-  "Perifericos|Mouses":                    { category_id: CAT.COMPUTACION, subcategory_name: SUB.COMP_TABLETS },
-  "Perifericos|Mouse Pads":                { category_id: CAT.COMPUTACION, subcategory_name: SUB.COMP_TABLETS },
+  "Perifericos|Teclados":                  { category_id: CAT.COMPUTACION, subcategory_name: SUB.COMP_PERIFERICOS },
+  "Perifericos|Mouses":                    { category_id: CAT.COMPUTACION, subcategory_name: SUB.COMP_PERIFERICOS },
+  "Perifericos|Mouse Pads":                { category_id: CAT.COMPUTACION, subcategory_name: SUB.COMP_PERIFERICOS },
+  "Perifericos|Punteros":                  { category_id: CAT.COMPUTACION, subcategory_name: SUB.COMP_PERIFERICOS },
+  "Perifericos|Bases Notebook":            { category_id: CAT.COMPUTACION, subcategory_name: SUB.COMP_TABLETS },
+  "Perifericos|Kit":                       { category_id: CAT.COMPUTACION, subcategory_name: SUB.COMP_TABLETS },
+  "Perifericos|Monitores":                 { category_id: CAT.COMPUTACION, subcategory_name: SUB.COMP_MONITORES },
   "Perifericos|Volantes":                  { category_id: CAT.CONSOLAS, subcategory_name: SUB.CON_VIDEOJUEGOS },
   "Perifericos|Joysticks":                 { category_id: CAT.CONSOLAS, subcategory_name: SUB.CON_VIDEOJUEGOS },
   "Perifericos|Camaras Web":               { category_id: CAT.CAMARAS, subcategory_name: SUB.CAM_DIGITALES },
@@ -126,6 +131,8 @@ const SUBCATEGORY_MAP: Record<string, CategoryMapping> = {
   // --- Imagen ---
   "Imagen|Proyectores":                    { category_id: CAT.ELECTRONICA, subcategory_name: SUB.ELEC_TELEVISORES },
   "Imagen|Escaner":                        { category_id: CAT.ELECTRONICA, subcategory_name: SUB.ELEC_TELEVISORES },
+  "Imagen|Monitores":                      { category_id: CAT.COMPUTACION, subcategory_name: SUB.COMP_MONITORES },
+  "Imagen|Soportes Monitor":               { category_id: CAT.COMPUTACION, subcategory_name: SUB.COMP_MONITORES },
 
   // --- Estuches ---
   "Estuches|Fundas":                       { category_id: CAT.CELULARES, subcategory_name: SUB.CEL_ACCESORIOS },
@@ -155,6 +162,13 @@ const SUBCATEGORY_MAP: Record<string, CategoryMapping> = {
   "|Lampara":                              { category_id: CAT.COMPUTACION, subcategory_name: SUB.COMP_TABLETS },
   "|Varios":                               { category_id: CAT.COMPUTACION, subcategory_name: SUB.COMP_TABLETS },
   "|Software":                             { category_id: CAT.COMPUTACION, subcategory_name: SUB.COMP_TABLETS },
+  "|Mouses":                               { category_id: CAT.COMPUTACION, subcategory_name: SUB.COMP_PERIFERICOS },
+  "|Teclados":                             { category_id: CAT.COMPUTACION, subcategory_name: SUB.COMP_PERIFERICOS },
+  "|Mouse Pads":                           { category_id: CAT.COMPUTACION, subcategory_name: SUB.COMP_PERIFERICOS },
+  "|Punteros":                             { category_id: CAT.COMPUTACION, subcategory_name: SUB.COMP_PERIFERICOS },
+  "|Bases Notebook":                       { category_id: CAT.COMPUTACION, subcategory_name: SUB.COMP_TABLETS },
+  "|Kit":                                  { category_id: CAT.COMPUTACION, subcategory_name: SUB.COMP_TABLETS },
+  "|Monitores":                            { category_id: CAT.COMPUTACION, subcategory_name: SUB.COMP_MONITORES },
 };
 
 // ============================================================
@@ -167,7 +181,7 @@ const CATEGORY_MAP: Record<string, CategoryMapping> = {
   "Hardware":           { category_id: CAT.COMPUTACION, subcategory_name: SUB.COMP_COMPONENTES },
   "Conectividad":       { category_id: CAT.COMPUTACION, subcategory_name: SUB.COMP_CONECTIVIDAD },
   "Impresoras":         { category_id: CAT.COMPUTACION, subcategory_name: SUB.COMP_IMPRESION },
-  "Perifericos":        { category_id: CAT.COMPUTACION, subcategory_name: SUB.COMP_TABLETS },
+  "Perifericos":        { category_id: CAT.COMPUTACION, subcategory_name: SUB.COMP_PERIFERICOS },
   "Almacenamiento":     { category_id: CAT.COMPUTACION, subcategory_name: SUB.COMP_ALMACENAMIENTO },
   "Memorias":           { category_id: CAT.COMPUTACION, subcategory_name: SUB.COMP_MEMORIAS },
   "Cables":             { category_id: CAT.COMPUTACION, subcategory_name: SUB.COMP_CABLES },

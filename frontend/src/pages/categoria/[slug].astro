@@ -69,7 +69,7 @@ const products = await getProducts(DB, {
 // cachean en el edge 15 min. Cada una escanea products completa (≈ 2.000
 // filas leídas) y ejecutarlas 4 veces por render agotaba la cuota free tier
 // de D1 (5M filas leídas/día) en pocas horas.
-const facetCacheKey = `/categoria/${slug}?cat=${categoryFilter ?? ''}&sub=${subcategoryFilter ? subcategoryFilter.join('|') : ''}&brand=${brand ?? ''}`;
+const facetCacheKey = `/categoria/${slug}?v=2&cat=${categoryFilter ?? ''}&sub=${subcategoryFilter ? subcategoryFilter.join('|') : ''}&brand=${brand ?? ''}`;
 const { total, brands, priceRange } = await cachedFacet(facetCacheKey, 900, async () => {
   let range: { min_price: number; max_price: number } | null = null;
   try {

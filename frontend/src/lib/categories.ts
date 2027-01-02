@@ -39,8 +39,10 @@ export const LEGACY_SUBCATEGORY_ALIASES: Record<string, string[]> = {
   'fuentes-estabilizadores': ['energia', 'Ups', 'Estabilizadores'],
   'impresion': ['impresion', 'Toners', 'Cartuchos de Tiinta', 'Cartuchos de Tinta', 'Botellas de Tinta'],
   'memorias': ['memorias', 'Memorias Flash', 'Memorias PC', 'Memorias Notebook', 'Pen Drives'],
+  'monitores-accesorios': ['monitores', 'Monitores', 'Soportes Monitor', 'Soportes de Monitores'],
   'pc': ['pc', 'Notebooks', 'Notebooks y Accesorios', 'Mini PC'],
-  'tablets-accesorios': ['tablets', 'Varios', 'Lampara', 'Mochilas', 'Candados', 'Trituradora'],
+  'perifericos': ['Mouses', 'Teclados', 'Mouse Pads', 'Punteros'],
+  'tablets-accesorios': ['tablets', 'Varios', 'Lampara', 'Mochilas', 'Candados', 'Trituradora', 'Bases Notebook', 'Kit'],
   // Celulares
   'accesorios-celulares': ['accesorios', 'tablets', 'Fundas', 'Protectores', 'Baterias', 'Cargadores Portatiles'],
   // Cámaras
