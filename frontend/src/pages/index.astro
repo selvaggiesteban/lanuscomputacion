@@ -13,7 +13,7 @@ const bestSellers = await getCachedBestSellers(DB);
 const categoryIds = categories.slice(0, 8).map(c => c.id);
 const placeholders = categoryIds.map(() => '?').join(',');
 const catImages = categoryIds.length > 0
-  ? await cachedFacet('/home/cat-images/v1', 3600, async () => {
+  ? await cachedFacet('/home/cat-images/v1', 21600, async () => {
       const { results } = await DB.prepare(`
         SELECT category_id, thumbnail
         FROM products

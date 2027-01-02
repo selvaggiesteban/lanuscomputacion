@@ -68,7 +68,7 @@ export const GET: APIRoute = async ({ locals }) => {
   // aparecer en el sitemap). Cacheado en edge 1h con respaldo stale: al ser
   // cacheado también por el middleware, el scan de ~1.076 filas se hace como
   // máximo una vez por hora y colonia, no en cada request de crawlers.
-  const products = await cachedFacet('/sitemap/products/v1', 3600, async () => {
+  const products = await cachedFacet('/sitemap/products/v1', 21600, async () => {
     const { results } = await DB.prepare(
       "SELECT slug, last_api_update, created_at FROM products WHERE status = 'published' ORDER BY last_api_update DESC"
     ).all<{ slug: string; last_api_update: string | null; created_at: string | null }>();

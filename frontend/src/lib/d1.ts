@@ -1000,7 +1000,9 @@ export async function logMeliEvent(
 // ── Cached best sellers para home page (evita queries pesadas en index) ───────
 // Los "más vendidos" cambian con sync horario → cache 1 hora en edge.
 export async function getCachedBestSellers(db: D1Database): Promise<any[]> {
-  return cachedFacet('/bestsellers/home/v2', 3600, async () => {
+  // 6h: el sync de catálogo corre 1 vez al día (20:00 UTC); la home igual se
+  // cachea 1h en el middleware, esto solo reduce recomputes en misses fríos.
+  return cachedFacet('/bestsellers/home/v2', 21600, async () => {
     const toCard = (p: any) => ({
       id: p.id,
       title: p.title,
