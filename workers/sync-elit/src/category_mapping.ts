@@ -132,6 +132,7 @@ const SUBCATEGORY_MAP: Record<string, CategoryMapping> = {
   "Imagen|Proyectores":                    { category_id: CAT.ELECTRONICA, subcategory_name: SUB.ELEC_TELEVISORES },
   "Imagen|Escaner":                        { category_id: CAT.ELECTRONICA, subcategory_name: SUB.ELEC_TELEVISORES },
   "Imagen|Monitores":                      { category_id: CAT.COMPUTACION, subcategory_name: SUB.COMP_MONITORES },
+  "Imagen|Soportes":                       { category_id: CAT.COMPUTACION, subcategory_name: SUB.COMP_MONITORES },
   "Imagen|Soportes Monitor":               { category_id: CAT.COMPUTACION, subcategory_name: SUB.COMP_MONITORES },
 
   // --- Estuches ---
